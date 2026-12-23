@@ -1,4 +1,4 @@
-# Spese
+# <span>$</span>pe<span>$</span>e
 
 A small personal expense tracker for the phone, in Italian. It is a web app you add to the Home Screen: no account, no server, and it works offline.
 
@@ -21,7 +21,7 @@ Data is stored only on the device, and the app never sends it anywhere. Each pho
 
 1. Open the link above in Safari.
 2. Tap Share, then "Add to Home Screen".
-3. Open Spese from the new icon while online. After that it works offline.
+3. Open the app from the new icon while online. After that it works offline.
 
 ## How it is built
 

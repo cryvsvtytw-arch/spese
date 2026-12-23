@@ -301,7 +301,7 @@ async function restore(e) {
   try {
     next = core.parseState(await file.text());
   } catch {
-    toast('Il file non è un backup valido di Spese. I tuoi dati non sono cambiati.');
+    toast('Il file non è un backup valido di $pe$e. I tuoi dati non sono cambiati.');
     return;
   }
   const count = (n) => (n === 1 ? '1 voce' : `${n} voci`);
@@ -344,11 +344,11 @@ function viewSettings() {
 function viewInstall() {
   return [h('div', { class: 'install' },
     h('img', { src: 'icon-180.png', alt: '' }),
-    h('h1', { tabindex: -1 }, 'Metti Spese nella schermata Home'),
+    h('h1', { tabindex: -1 }, 'Metti $pe$e nella schermata Home'),
     h('ol', {},
       h('li', {}, 'Tocca Condividi. In Safari può trovarsi nel menu con i tre puntini.'),
       h('li', {}, 'Scegli "Aggiungi alla schermata Home". Se vedi l\'opzione per aprirla come app web, lasciala attiva.'),
-      h('li', {}, 'Apri Spese dalla nuova icona.')),
+      h('li', {}, 'Apri $pe$e dalla nuova icona.')),
     h('p', { class: 'muted' }, 'I dati restano sul tuo telefono: nessun account, niente viene inviato.'))];
 }
 

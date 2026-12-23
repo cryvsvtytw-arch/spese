@@ -180,7 +180,7 @@ export function backupDue(state, date) {
 
 /** Controlla ogni campo e ricostruisce lo stato: vale per i dati salvati e per i file di backup. */
 export function parseState(text) {
-  const check = (ok) => { if (!ok) throw new Error('Il file non è un backup valido di Spese.'); };
+  const check = (ok) => { if (!ok) throw new Error('Il file non è un backup valido di $pe$e.'); };
   let raw;
   try { raw = JSON.parse(text); } catch { check(false); }
   check(raw?.version === 1 && isDate(raw.since) && (raw.lastBackup === null || isDate(raw.lastBackup)));
