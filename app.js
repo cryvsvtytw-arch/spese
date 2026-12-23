@@ -1,4 +1,5 @@
 import * as core from './core.js';
+import { CATEGORY_ICONS, UI_ICONS } from './icons.js';
 import { LANGS, lang, pickLang, tr, useLang } from './i18n.js';
 
 const KEY = 'spese';
@@ -26,19 +27,33 @@ function h(tag, props = {}, ...children) {
   return el;
 }
 
-const button = (cls, text, onclick, props) => h('button', { type: 'button', class: cls, onclick, ...props }, text);
+const button = (cls, text, onclick, props) => h('button', { type: 'button', class: cls, onclick, ...props }, ...[text].flat());
 const money = (cents) => h('span', { class: 'num' }, core.formatCents(cents));
 const signed = (e) => h('span', { class: e.type === 'in' ? 'num income' : 'num' }, (e.type === 'in' ? '+' : '') + core.formatCents(e.cents));
 const sharedText = (e) => e.total && tr.sharedTotal(core.formatCents(e.total));
-const catName = (id) => state.categories.find((c) => c.id === id).name;
+const catOf = (id) => state.categories.find((c) => c.id === id);
+const catName = (id) => catOf(id).name;
+
+/** Icona da icons.js: è testo nostro, mai dell'utente, quindi può passare da innerHTML. */
+function svg(markup) {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  el.setAttribute('viewBox', '0 0 24 24');
+  el.setAttribute('aria-hidden', 'true');
+  el.innerHTML = markup;
+  return el;
+}
+const icon = (name) => svg(UI_ICONS[name]);
+const badge = (name) => h('span', { class: 'badge', 'data-hue': CATEGORY_ICONS[name][0] }, svg(CATEGORY_ICONS[name][1]));
+/** Due metà sovrapposte, che si separano quando la spesa è in comune. */
+const coin = () => h('span', { class: 'coin', 'aria-hidden': 'true' }, h('i', {}, '€'), h('i', {}, '€'));
 const toDate = (date) => new Date(`${date}T12:00`);
 const longDate = (date) => toDate(date).toLocaleDateString(tr.locale, { day: 'numeric', month: 'long', year: 'numeric' });
 const monthName = (m) => toDate(`${m}-01`).toLocaleDateString(tr.locale, { month: 'long', year: 'numeric' });
 
 let toastTimer;
-function toast(text) {
+function toast(text, mark) {
   clearTimeout(toastTimer);
-  toastEl.textContent = text;
+  toastEl.replaceChildren(...(mark ? [mark] : []), h('span', {}, text));
   toastTimer = setTimeout(() => { toastEl.textContent = ''; }, 4000);
 }
 
@@ -75,7 +90,7 @@ function load() {
 
 function show(next) {
   view = next;
-  render();
+  render('rise');
   window.scrollTo(0, 0);
   main.querySelector('h1').focus();
 }
@@ -128,7 +143,12 @@ function submitForm(event) {
     if (row?.cat.limit && row.cents > row.cat.limit) message += ` ${tr.overBy(core.formatCents(row.cents - row.cat.limit))}`;
   }
   closeForm();
-  toast(message);
+  toast(message, badge(catOf(cat).icon));
+  if (mode === 'new') {
+    const save = main.querySelector('.save');
+    save.classList.add('done');
+    setTimeout(() => save.classList.remove('done'), 1200);
+  }
 }
 
 function removeItem() {
@@ -141,7 +161,7 @@ function removeItem() {
 }
 
 const choice = (name, value, label, checked, onchange) =>
-  h('label', { class: 'choice' }, h('input', { type: 'radio', name, value, checked, onchange }), label);
+  h('label', { class: 'choice' }, h('input', { type: 'radio', name, value, checked, onchange }), ...[label].flat());
 
 function viewAdd() {
   const { mode } = form;
@@ -154,36 +174,41 @@ function viewAdd() {
     share.textContent = !form.shared ? '' : total ? tr.yourShare(core.formatCents(core.half(total))) : tr.shareHint;
   };
   showShare();
+  const long = (text) => text.length > 7;
   const setType = (e) => {
     form.type = e.target.value;
     form.cat = null;
-    render();
-    main.querySelector('[name=type]:checked').focus();
+    sharedBox.hidden = form.type === 'in';
+    fillCats();
   };
+  const sharedBox = h('div', { class: 'shared', hidden: form.type === 'in' },
+    h('label', {}, coin(), h('span', {}, tr.shared), h('input', { type: 'checkbox', class: 'switch', name: 'shared', checked: form.shared, onchange: (e) => { form.shared = e.target.checked; showShare(); } })),
+    share);
+  const cats = h('div', { class: 'cats' });
+  const fillCats = () => cats.replaceChildren(...state.categories.filter((c) => c.type === form.type)
+    .map((c) => choice('cat', c.id, [badge(c.icon), h('span', {}, c.name)], form.cat === c.id, () => { form.cat = c.id; })));
+  fillCats();
 
   return [
     h('h1', { tabindex: -1 }, title),
     h('form', { onsubmit: submitForm, novalidate: true },
       h('fieldset', { class: 'type', 'aria-label': tr.type }, choice('type', 'out', tr.expense, form.type === 'out', setType), choice('type', 'in', tr.income, form.type === 'in', setType)),
-      h('div', {},
-        h('label', { class: 'field amount' }, h('span', {}, tr.amount), h('input', { ...bind('amount'), oninput: (e) => { form.amount = e.target.value; showShare(); }, inputmode: 'decimal', autocomplete: 'off', placeholder: core.plainCents(0) }), h('b', { 'aria-hidden': 'true' }, '€')),
+      h('div', { class: 'card' },
+        h('label', { class: 'field amount' }, h('span', {}, tr.amount), h('input', { ...bind('amount'), class: long(form.amount) && 'long', oninput: (e) => { form.amount = e.target.value; e.target.classList.toggle('long', long(form.amount)); showShare(); }, inputmode: 'decimal', autocomplete: 'off', placeholder: core.plainCents(0) }), h('b', { 'aria-hidden': 'true' }, '€')),
         error('amount'),
-        form.type === 'out' && [
-          h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'shared', checked: form.shared, onchange: (e) => { form.shared = e.target.checked; showShare(); } }), tr.shared),
-          share]),
+        sharedBox),
       h('div', {},
-        h('fieldset', { 'aria-describedby': 'cat-error' }, h('legend', {}, tr.category),
-          h('div', { class: 'cats' }, state.categories.filter((c) => c.type === form.type).map((c) => choice('cat', c.id, c.name, form.cat === c.id, () => { form.cat = c.id; })))),
+        h('fieldset', { 'aria-describedby': 'cat-error' }, h('legend', {}, tr.category),cats),
         error('cat')),
       h('div', {},
         h('label', { class: 'field' }, h('span', {}, mode === 'rule' ? tr.nextDate : tr.date), h('input', { ...bind('date'), type: 'date' })),
         error('date')),
       h('label', { class: 'field' }, h('span', {}, tr.note), h('input', { ...bind('note'), 'aria-describedby': null, maxlength: core.MAX_NOTE, autocomplete: 'off' })),
-      mode === 'new' && h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'repeat', checked: form.repeat, onchange: (e) => { form.repeat = e.target.checked; } }), tr.repeat),
-      h('button', { class: 'primary save' }, mode === 'new' ? tr.save : tr.saveChanges),
+      mode === 'new' && h('label', { class: 'card toggle' }, icon('repeat'), h('span', {}, tr.repeat), h('input', { type: 'checkbox', class: 'switch', name: 'repeat', checked: form.repeat, onchange: (e) => { form.repeat = e.target.checked; } })),
+      h('button', { class: 'primary save' }, h('span', {}, mode === 'new' ? tr.save : tr.saveChanges), icon('check')),
       mode !== 'new' && h('div', { class: 'stack' },
         button('secondary', tr.cancel, closeForm),
-        button('danger', mode === 'entry' ? tr.deleteEntry : tr.stopRule, removeItem)),
+        button('danger', [icon('trash-2'), mode === 'entry' ? tr.deleteEntry : tr.stopRule], removeItem)),
     ),
   ];
 }
@@ -196,41 +221,59 @@ function comparisonText({ diff, untilDay }) {
 }
 
 function categoryBar({ cat, cents }, spent, max) {
-  const bar = h('div', { class: 'bar', 'aria-hidden': 'true' });
+  const bar = h('div', { class: 'bar', 'aria-hidden': 'true', 'data-hue': CATEGORY_ICONS[cat.icon][0] });
   bar.style.width = `${(cents / max) * 100}%`;
   const over = cat.limit && cents - cat.limit;
-  return h('li', {},
+  return h('li', {}, badge(cat.icon), h('div', {},
     h('div', { class: 'line' }, h('span', {}, cat.name), h('span', {}, money(cents), h('span', { class: 'muted num' }, ` ${Math.round((cents / spent) * 100)}%`))),
     bar,
     cat.limit && (over > 0
       ? h('p', { class: 'error' }, tr.limitOver(core.formatCents(cat.limit), core.formatCents(over)))
-      : h('p', { class: 'muted' }, tr.limitLeft(core.formatCents(cat.limit), core.formatCents(-over)))));
+      : h('p', { class: 'muted' }, tr.limitLeft(core.formatCents(cat.limit), core.formatCents(-over))))));
 }
 
 function viewMonth() {
   const { entries, income, spent, balance, comparison, byCategory } = core.summary(state, month, core.today());
-  const go = (n) => () => { month = core.addMonths(month, n); render(); main.querySelector(`[data-go="${n}"]`).focus(); };
+  const go = (n) => () => { month = core.addMonths(month, n); render(n > 0 ? 'next' : 'prev'); main.querySelector(`[data-go="${n}"]`).focus(); };
+  const used = h('div', { class: 'track', 'aria-hidden': 'true' }, h('i'));
+  used.firstChild.style.width = `${Math.min(spent / income, 1) * 100}%`;
   const list = [];
   for (const [i, e] of entries.entries()) {
     if (e.date !== entries[i - 1]?.date) {
-      list.push(h('h3', {}, toDate(e.date).toLocaleDateString(tr.locale, { weekday: 'long', day: 'numeric', month: 'long' })), h('ul', { class: 'list' }));
+      list.push(h('h3', {}, toDate(e.date).toLocaleDateString(tr.locale, { weekday: 'long', day: 'numeric', month: 'long' })), h('ul', { class: 'list card' }));
     }
-    list.at(-1).append(h('li', {}, button('row', [h('span', {}, catName(e.cat), e.note && h('small', {}, e.note), e.total && h('small', {}, sharedText(e))), signed(e)], () => edit('entry', e, e.date))));
+    list.at(-1).append(h('li', {}, button('row', [badge(catOf(e.cat).icon), h('span', {}, catName(e.cat), e.note && h('small', {}, e.note), e.total && h('small', {}, sharedText(e))), signed(e)], () => edit('entry', e, e.date))));
   }
   return [
     h('div', { class: 'monthbar' },
-      button('', '‹', go(-1), { 'aria-label': tr.previousMonth, 'data-go': -1 }),
+      button('', icon('chevron-left'), go(-1), { 'aria-label': tr.previousMonth, 'data-go': -1 }),
       h('h1', { tabindex: -1 }, monthName(month)),
-      button('', '›', go(1), { 'aria-label': tr.nextMonth, 'data-go': 1 })),
-    h('p', { class: 'balance' }, h('span', { class: 'muted' }, tr.balance), h('strong', { class: 'num', id: 'balance' }, core.formatCents(balance))),
-    h('dl', { class: 'totals' },
-      h('div', {}, h('dt', {}, tr.totalIn), h('dd', { id: 'income' }, money(income))),
-      h('div', {}, h('dt', {}, tr.totalOut), h('dd', { id: 'spent' }, money(spent)))),
+      button('', icon('chevron-right'), go(1), { 'aria-label': tr.nextMonth, 'data-go': 1 })),
+    h('section', { class: 'hero' },
+      coin(),
+      h('p', {}, h('span', {}, tr.balance), h('strong', { class: core.formatCents(balance).length > 11 ? 'num long' : 'num', id: 'balance' }, core.formatCents(balance))),
+      income > 0 && h('div', { class: 'used' }, used, h('p', {}, tr.usedIncome(Math.round((spent / income) * 100)))),
+      h('dl', {},
+        h('div', {}, icon('arrow-down-left'), h('dt', {}, tr.totalIn), h('dd', { id: 'income' }, money(income))),
+        h('div', {}, icon('arrow-up-right'), h('dt', {}, tr.totalOut), h('dd', { id: 'spent' }, money(spent))))),
     comparison && h('p', { class: 'muted', id: 'comparison' }, comparisonText(comparison)),
-    byCategory.length > 0 && [h('h2', {}, tr.byCategory), h('ul', { class: 'bars' }, byCategory.map((r) => categoryBar(r, spent, byCategory[0].cents)))],
+    byCategory.length > 0 && [h('h2', {}, tr.byCategory), h('ul', { class: 'bars card' }, byCategory.map((r) => categoryBar(r, spent, byCategory[0].cents)))],
     h('h2', {}, tr.entries),
     entries.length ? list : h('p', { class: 'muted' }, tr.noEntries),
   ].flat();
+}
+
+/** Il saldo sale fino alla cifra; chi riduce il movimento la vede subito. */
+function countUp(el, cents) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  let start;
+  const step = (now) => {
+    start ??= now;
+    const t = Math.min((now - start) / 600, 1);
+    el.textContent = core.formatCents(Math.round(cents * (1 - (1 - t) ** 3)));
+    if (t < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
 }
 
 // --- Impostazioni ------------------------------------------------------------
@@ -252,10 +295,13 @@ function categoryRow(cat) {
     if (!confirm(tr.confirmCategory(name, fallback))) return;
     if (commit(core.deleteCategory(state, cat.id))) { render(); toast(tr.categoryDeleted); }
   };
-  return h('li', { class: `cat-row ${cat.type}` },
+  const picker = h('div', { class: 'picker', hidden: true, role: 'group', 'aria-label': tr.categoryIcon(cat.name) }, Object.keys(CATEGORY_ICONS).map((name) =>
+    h('button', { type: 'button', 'aria-label': tr.icons[name], 'aria-pressed': String(name === cat.icon), onclick: () => { if (!commit(core.setIcon(state, cat.id, name))) return; render(); main.querySelector(`[data-cat="${cat.id}"]`).focus(); } }, badge(name))));
+  const toggle = h('button', { type: 'button', 'data-cat': cat.id, 'aria-label': tr.categoryIcon(cat.name), 'aria-expanded': 'false', onclick: () => { picker.hidden = !picker.hidden; toggle.setAttribute('aria-expanded', String(!picker.hidden)); } }, badge(cat.icon));
+  return h('li', { class: `cat-row ${cat.type}` }, toggle,
     h('input', { value: cat.name, maxlength: core.MAX_NAME, 'aria-label': tr.categoryName(cat.name), onchange: save((v) => core.renameCategory(state, cat.id, v), (c) => c.name) }),
     cat.type === 'out' && h('input', { value: limitText(cat), inputmode: 'decimal', placeholder: tr.noLimit, 'aria-label': tr.categoryLimit(cat.name), onchange: save((v) => core.setLimit(state, cat.id, v), limitText) }),
-    !core.isFallback(cat) && button('', '×', remove, { 'aria-label': tr.deleteCategory(cat.name) }));
+    !core.isFallback(cat) && button('remove', icon('trash-2'), remove, { 'aria-label': tr.deleteCategory(cat.name) }), picker);
 }
 
 function categorySection(type, title) {
@@ -269,7 +315,7 @@ function categorySection(type, title) {
   };
   return [
     h('h2', {}, title),
-    type === 'out' && h('div', { class: 'cat-row cat-head', 'aria-hidden': 'true' }, h('span', {}, tr.nameHead), h('span', {}, tr.limitHead)),
+    type === 'out' && h('div', { class: 'cat-row cat-head', 'aria-hidden': 'true' }, h('span'), h('span', {}, tr.nameHead), h('span', {}, tr.limitHead)),
     h('ul', {}, state.categories.filter((c) => c.type === type).map(categoryRow)),
     h('form', { class: 'add-cat', onsubmit: add, novalidate: true },
       h('input', { name: 'name', maxlength: core.MAX_NAME, placeholder: tr.newCategory, 'aria-label': `${tr.newCategory}, ${title.toLowerCase()}`, autocomplete: 'off' }),
@@ -322,7 +368,7 @@ async function restore(e) {
 
 function restoreButton() {
   const input = h('input', { type: 'file', hidden: true, id: 'restore', onchange: restore });
-  return [input, button('secondary', tr.restore, () => input.click())];
+  return [input, button('secondary', [icon('upload'), tr.restore], () => input.click())];
 }
 
 function changeLanguage(e) {
@@ -338,15 +384,15 @@ function viewSettings() {
     h('div', { class: 'stack' },
       h('p', { class: 'muted' }, tr.dataHint),
       h('p', { id: 'last-backup' }, state.lastBackup ? tr.lastBackup(longDate(state.lastBackup)) : tr.neverBackedUp),
-      button('primary', tr.backup, backup),
+      button('primary', [icon('download'), tr.backup], backup),
       restoreButton(),
-      button('secondary', tr.exportCsv, () => sendFile(`spese-${core.today()}.csv`, 'text/csv', core.toCsv(state)))),
+      button('secondary', [icon('sheet'), tr.exportCsv], () => sendFile(`spese-${core.today()}.csv`, 'text/csv', core.toCsv(state)))),
     h('h2', {}, tr.language),
     h('fieldset', { class: 'type', 'aria-label': tr.language }, Object.entries(LANGS).map(([code, { name }]) => choice('lang', code, name, code === lang, changeLanguage))),
     h('h2', {}, tr.recurring),
     state.recurring.length
-      ? h('ul', { class: 'list' }, state.recurring.map((r) => h('li', {}, button('row',
-        [h('span', {}, catName(r.cat), h('small', {}, tr.nextOn(r.note, longDate(core.nextDate(r)))), r.total && h('small', {}, sharedText(r))), signed(r)],
+      ? h('ul', { class: 'list card' }, state.recurring.map((r) => h('li', {}, button('row',
+        [badge(catOf(r.cat).icon), h('span', {}, catName(r.cat), h('small', {}, tr.nextOn(r.note, longDate(core.nextDate(r)))), r.total && h('small', {}, sharedText(r))), signed(r)],
         () => edit('rule', r, core.nextDate(r))))))
       : h('p', { class: 'muted' }, tr.recurringHint),
     categorySection('out', tr.expenseCategories),
@@ -374,7 +420,9 @@ function viewBroken() {
       restoreButton())];
 }
 
-function render() {
+/** `enter` dice come entra la schermata; senza, si ridisegna da ferma. */
+function render(enter = '') {
+  main.dataset.enter = enter;
   tabs.hidden = !state;
   tabs.setAttribute('aria-label', tr.sections);
   for (const b of tabs.children) {
@@ -387,6 +435,7 @@ function render() {
     button('', tr.backupNow, backup));
   const content = { add: viewAdd, month: viewMonth, settings: viewSettings }[view]();
   main.replaceChildren(...[due, ...content].flat().filter(Boolean));
+  if (enter && view === 'month') countUp(main.querySelector('#balance'), core.summary(state, month, day).balance);
 }
 
 function start() {

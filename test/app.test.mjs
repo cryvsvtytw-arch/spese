@@ -24,8 +24,8 @@ function serve() {
 }
 
 /** Un iPhone con l'app aperta dalla schermata Home, al 23 dicembre 2026. */
-async function phone({ standalone = true, locale = 'it-IT' } = {}) {
-  const ctx = await browser.newContext({ ...devices['iPhone 15'], locale, timezoneId: 'Europe/Rome' });
+async function phone({ standalone = true, locale = 'it-IT', reducedMotion = 'reduce' } = {}) {
+  const ctx = await browser.newContext({ ...devices['iPhone 15'], locale, reducedMotion, timezoneId: 'Europe/Rome' });
   await ctx.clock.setFixedTime(new Date('2026-12-23T10:00:00+01:00'));
   await ctx.addInitScript((v) => Object.defineProperty(navigator, 'standalone', { value: v }), standalone);
   return ctx;
@@ -285,6 +285,49 @@ test('lingua del telefono al primo avvio; un backup in italiano si ripristina in
   await safari.close();
 });
 
+test('icone: si cambiano nelle impostazioni e valgono ovunque', async () => {
+  await add('5', 'Trasporti');
+  await tab('Impostazioni');
+  await page.getByRole('button', { name: 'Icona di Trasporti' }).tap();
+  await page.getByRole('group', { name: 'Icona di Trasporti' }).getByRole('button', { name: 'Auto', exact: true }).tap();
+  assert.equal((await saved()).categories.find((x) => x.name === 'Trasporti').icon, 'car');
+  await tab('Mese');
+  assert.equal(await page.locator('.bars .badge').getAttribute('data-hue'), 'aqua');
+  assert.equal(await page.locator('.list .badge').getAttribute('data-hue'), 'aqua');
+});
+
+test('animazioni attive: il saldo arriva alla cifra esatta e Salva torna pronto', async () => {
+  const moving = await phone({ reducedMotion: 'no-preference' });
+  const p = await open(moving);
+  await add('1234,56', 'Casa', {}, p);
+  await p.locator('.save.done').waitFor();
+  await p.locator('.save:not(.done)').waitFor();
+  await tab('Mese', p);
+  await p.waitForFunction(() => document.getElementById('balance').textContent.replace(/\s/g, ' ') === '-1.234,56 €');
+  await p.waitForTimeout(100);
+  assert.equal(await text('#balance', p), '-1.234,56 €');
+  assert.deepEqual(errors, []);
+  await moving.close();
+});
+
+test('schermo stretto: importi e nomi lunghi non allargano la pagina', async () => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const fits = async () => assert.deepEqual(await page.evaluate(() => [document.documentElement.scrollWidth, innerWidth,
+    ...[...document.querySelectorAll('.card, .hero, .cats .choice, .amount input')].filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.className)]), [320, 320]);
+  await tab('Impostazioni');
+  await page.getByLabel('Nome della categoria Casa').fill('Manutenzionestraordinariacasa');
+  await page.getByLabel('Limite mensile per Casa').fill('1234567,89');
+  await page.getByLabel('Limite mensile per Casa').blur();
+  await fits();
+  await add('9999999,99', 'Manutenzionestraordinariacasa', { note: 'x'.repeat(100), repeat: true });
+  await page.getByLabel('Importo').fill('9999999,99');
+  await fits();
+  await tab('Mese');
+  await fits();
+  await tab('Impostazioni');
+  await fits();
+});
+
 test('esportazione per Excel', async () => {
   await add('3,20', 'Trasporti', { note: 'Bus' });
   await tab('Impostazioni');
@@ -302,7 +345,7 @@ test('due telefoni: archivi separati; in rete passano solo i file dell\'app', as
   await page.reload();
   assert.deepEqual((await saved()).entries.map((e) => e.cents), [7700]);
   await other.close();
-  const allowed = /^GET \/(index\.html|style\.css|app\.js|core\.js|i18n\.js|sw\.js|manifest\.webmanifest|icon-\d+\.png)?$/;
+  const allowed = /^GET \/(index\.html|style\.css|app\.js|core\.js|i18n\.js|icons\.js|sw\.js|manifest\.webmanifest|icon-\d+\.png)?$/;
   assert.deepEqual(requests.filter((r) => !allowed.test(r)), []);
   // La CSP blocca qualsiasi invio, anche se il codice provasse a farlo.
   assert.equal(await page.evaluate((u) => fetch(u).then(() => 'inviato', () => 'bloccato'), url), 'bloccato');

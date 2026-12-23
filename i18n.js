@@ -4,6 +4,9 @@ const APP = '$pe$e';
 const it = {
   name: 'Italiano',
   locale: 'it-IT',
+  icons: {
+    'shopping-basket': 'Cestino della spesa', 'house': 'Casa', 'bus': 'Autobus', 'utensils': 'Posate', 'heart-pulse': 'Cuore', 'clapperboard': 'Ciak', 'shapes': 'Forme', 'banknote': 'Banconota', 'gift': 'Regalo', 'undo-2': 'Freccia indietro', 'tag': 'Etichetta', 'car': 'Auto', 'fuel': 'Carburante', 'coffee': 'Caffè', 'shirt': 'Maglietta', 'smartphone': 'Telefono', 'lightbulb': 'Lampadina', 'receipt': 'Scontrino', 'wrench': 'Chiave inglese', 'baby': 'Bimbo', 'paw-print': 'Zampa', 'graduation-cap': 'Tocco da laurea', 'book-open': 'Libro', 'dumbbell': 'Manubrio', 'plane': 'Aereo', 'palette': 'Tavolozza', 'piggy-bank': 'Salvadanaio',
+  },
   decimal: ',',
   defaults: {
     out: ['Spesa', 'Casa', 'Trasporti', 'Ristoranti', 'Salute', 'Svago', 'Altro'],
@@ -33,6 +36,7 @@ const it = {
     if (!amount) return `Hai speso quanto ${!days ? `${a} ${month}` : days === 1 ? `nel primo giorno di ${month}` : `nei primi ${days} giorni di ${month}`}.`;
     return `Hai speso ${amount} ${more ? 'in più' : 'in meno'} rispetto ${!days ? `${a} ${month}` : days === 1 ? `al primo giorno di ${month}` : `ai primi ${days} giorni di ${month}`}.`;
   },
+  usedIncome: (percent) => `Hai speso il ${percent}% delle entrate`,
   limitOver: (limit, over) => `Limite di ${limit} superato di ${over}`,
   limitLeft: (limit, left) => `Limite ${limit}, restano ${left}`,
 
@@ -49,7 +53,7 @@ const it = {
   nextOn: (note, date) => `${note ? `${note}, p` : 'P'}rossima il ${date}`,
   expenseCategories: 'Categorie di spesa', incomeCategories: 'Categorie di entrata',
   nameHead: 'Nome', limitHead: 'Limite al mese', noLimit: 'nessuno', newCategory: 'Nuova categoria',
-  categoryName: (name) => `Nome della categoria ${name}`, categoryLimit: (name) => `Limite mensile per ${name}`, deleteCategory: (name) => `Elimina ${name}`,
+  categoryName: (name) => `Nome della categoria ${name}`, categoryLimit: (name) => `Limite mensile per ${name}`, deleteCategory: (name) => `Elimina ${name}`, categoryIcon: (name) => `Icona di ${name}`,
   confirmCategory: (name, other) => `Eliminare "${name}"? Le sue voci passano a "${other}".`,
   categoryAdded: 'Categoria aggiunta.', categoryDeleted: 'Categoria eliminata.',
   emptyName: 'Scrivi un nome per la categoria.', longName: (max) => `Il nome può avere al massimo ${max} caratteri.`, nameTaken: (name) => `"${name}" esiste già.`,
@@ -72,6 +76,9 @@ const it = {
 const en = {
   name: 'English',
   locale: 'en-GB',
+  icons: {
+    'shopping-basket': 'Basket', 'house': 'House', 'bus': 'Bus', 'utensils': 'Cutlery', 'heart-pulse': 'Heart', 'clapperboard': 'Clapperboard', 'shapes': 'Shapes', 'banknote': 'Banknote', 'gift': 'Gift', 'undo-2': 'Back arrow', 'tag': 'Tag', 'car': 'Car', 'fuel': 'Fuel', 'coffee': 'Coffee', 'shirt': 'T-shirt', 'smartphone': 'Phone', 'lightbulb': 'Light bulb', 'receipt': 'Receipt', 'wrench': 'Wrench', 'baby': 'Baby', 'paw-print': 'Paw', 'graduation-cap': 'Graduation cap', 'book-open': 'Book', 'dumbbell': 'Dumbbell', 'plane': 'Plane', 'palette': 'Palette', 'piggy-bank': 'Piggy bank',
+  },
   decimal: '.',
   defaults: {
     out: ['Groceries', 'Home', 'Transport', 'Restaurants', 'Health', 'Leisure', 'Other'],
@@ -100,6 +107,7 @@ const en = {
     const when = !days ? `in ${month}` : days === 1 ? `on the first day of ${month}` : `in the first ${days} days of ${month}`;
     return amount ? `You spent ${amount} ${more ? 'more' : 'less'} than ${when}.` : `You spent as much as ${when}.`;
   },
+  usedIncome: (percent) => `You spent ${percent}% of your income`,
   limitOver: (limit, over) => `Over the ${limit} limit by ${over}`,
   limitLeft: (limit, left) => `Limit ${limit}, ${left} left`,
 
@@ -116,7 +124,7 @@ const en = {
   nextOn: (note, date) => `${note ? `${note}, n` : 'N'}ext on ${date}`,
   expenseCategories: 'Expense categories', incomeCategories: 'Income categories',
   nameHead: 'Name', limitHead: 'Monthly limit', noLimit: 'none', newCategory: 'New category',
-  categoryName: (name) => `Name of the ${name} category`, categoryLimit: (name) => `Monthly limit for ${name}`, deleteCategory: (name) => `Delete ${name}`,
+  categoryName: (name) => `Name of the ${name} category`, categoryLimit: (name) => `Monthly limit for ${name}`, deleteCategory: (name) => `Delete ${name}`, categoryIcon: (name) => `Icon for ${name}`,
   confirmCategory: (name, other) => `Delete "${name}"? Its entries will move to "${other}".`,
   categoryAdded: 'Category added.', categoryDeleted: 'Category deleted.',
   emptyName: 'Enter a name for the category.', longName: (max) => `The name can have at most ${max} characters.`, nameTaken: (name) => `"${name}" already exists.`,
@@ -139,6 +147,9 @@ const en = {
 const es = {
   name: 'Español',
   locale: 'es-ES',
+  icons: {
+    'shopping-basket': 'Cesta', 'house': 'Casa', 'bus': 'Autobús', 'utensils': 'Cubiertos', 'heart-pulse': 'Corazón', 'clapperboard': 'Claqueta', 'shapes': 'Formas', 'banknote': 'Billete', 'gift': 'Regalo', 'undo-2': 'Flecha atrás', 'tag': 'Etiqueta', 'car': 'Coche', 'fuel': 'Combustible', 'coffee': 'Café', 'shirt': 'Camiseta', 'smartphone': 'Teléfono', 'lightbulb': 'Bombilla', 'receipt': 'Recibo', 'wrench': 'Llave inglesa', 'baby': 'Bebé', 'paw-print': 'Huella', 'graduation-cap': 'Birrete', 'book-open': 'Libro', 'dumbbell': 'Mancuerna', 'plane': 'Avión', 'palette': 'Paleta', 'piggy-bank': 'Hucha',
+  },
   decimal: ',',
   defaults: {
     out: ['Compra', 'Casa', 'Transporte', 'Restaurantes', 'Salud', 'Ocio', 'Otros'],
@@ -167,6 +178,7 @@ const es = {
     const when = !days ? `en ${month}` : days === 1 ? `el primer día de ${month}` : `en los primeros ${days} días de ${month}`;
     return amount ? `Has gastado ${amount} ${more ? 'más' : 'menos'} que ${when}.` : `Has gastado lo mismo que ${when}.`;
   },
+  usedIncome: (percent) => `Has gastado el ${percent}% de tus ingresos`,
   limitOver: (limit, over) => `Límite de ${limit} superado en ${over}`,
   limitLeft: (limit, left) => `Límite ${limit}, quedan ${left}`,
 
@@ -183,7 +195,7 @@ const es = {
   nextOn: (note, date) => `${note ? `${note}, p` : 'P'}róximo el ${date}`,
   expenseCategories: 'Categorías de gastos', incomeCategories: 'Categorías de ingresos',
   nameHead: 'Nombre', limitHead: 'Límite al mes', noLimit: 'ninguno', newCategory: 'Nueva categoría',
-  categoryName: (name) => `Nombre de la categoría ${name}`, categoryLimit: (name) => `Límite mensual para ${name}`, deleteCategory: (name) => `Eliminar ${name}`,
+  categoryName: (name) => `Nombre de la categoría ${name}`, categoryLimit: (name) => `Límite mensual para ${name}`, deleteCategory: (name) => `Eliminar ${name}`, categoryIcon: (name) => `Icono de ${name}`,
   confirmCategory: (name, other) => `¿Eliminar "${name}"? Sus movimientos pasarán a "${other}".`,
   categoryAdded: 'Categoría añadida.', categoryDeleted: 'Categoría eliminada.',
   emptyName: 'Escribe un nombre para la categoría.', longName: (max) => `El nombre puede tener como máximo ${max} caracteres.`, nameTaken: (name) => `"${name}" ya existe.`,

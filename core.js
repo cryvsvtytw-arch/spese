@@ -1,11 +1,19 @@
 // Logica pura: ogni funzione riceve lo stato e ne restituisce uno nuovo. Importi in centesimi interi, date "AAAA-MM-GG".
 
+import { CATEGORY_ICONS } from './icons.js';
 import { LANGS, lang, tr } from './i18n.js';
 
 export const MAX_CENTS = 999_999_999;
 export const MAX_NOTE = 100;
 export const MAX_NAME = 30;
 const FALLBACK = { out: 'altro-out', in: 'altro-in' };
+
+/** Icone delle categorie iniziali, nello stesso ordine dei nomi in i18n.js. */
+const DEFAULT_ICONS = {
+  out: ['shopping-basket', 'house', 'bus', 'utensils', 'heart-pulse', 'clapperboard', 'shapes'],
+  in: ['banknote', 'gift', 'undo-2', 'shapes'],
+};
+const NEW_ICON = 'tag';
 
 const pad = (n) => String(n).padStart(2, '0');
 const newId = () => crypto.randomUUID();
@@ -45,7 +53,7 @@ export const plainCents = (cents, decimal = tr.decimal) => (cents / 100).toFixed
 
 export function newState(date) {
   // L'ultima categoria di ogni tipo è "Altro", che non si può eliminare.
-  const make = (type) => tr.defaults[type].map((name, i, all) => ({ id: i === all.length - 1 ? FALLBACK[type] : newId(), name, type, limit: null }));
+  const make = (type) => tr.defaults[type].map((name, i, all) => ({ id: i === all.length - 1 ? FALLBACK[type] : newId(), name, type, icon: DEFAULT_ICONS[type][i], limit: null }));
   return { version: 1, lang, since: date, lastBackup: null, categories: [...make('out'), ...make('in')], entries: [], recurring: [] };
 }
 
@@ -112,7 +120,7 @@ function checkName(state, type, name, id) {
 }
 
 export function addCategory(state, type, name) {
-  const cat = { id: newId(), name: checkName(state, type, name), type, limit: null };
+  const cat = { id: newId(), name: checkName(state, type, name), type, icon: NEW_ICON, limit: null };
   const at = state.categories.findIndex((c) => c.id === FALLBACK[type]);
   return { ...state, categories: state.categories.toSpliced(at, 0, cat) };
 }
@@ -129,6 +137,8 @@ export function setLimit(state, id, text) {
   if (text.trim() && limit === null) throw new Error(tr.badLimit);
   return patchCategory(state, id, { limit });
 }
+
+export const setIcon = (state, id, icon) => patchCategory(state, id, { icon });
 
 /** Le voci della categoria eliminata passano ad "Altro". */
 export function deleteCategory(state, id) {
@@ -202,10 +212,13 @@ export function parseState(text) {
     check(new Set(list.map((x) => x.id)).size === list.length);
     return list;
   };
-  const categories = unique(raw.categories).map(({ id, name, type, limit }) => {
+  const categories = unique(raw.categories).map(({ id, name, type, icon, limit }) => {
     check(typeof name === 'string' && name.trim() && name.length <= MAX_NAME);
     check((type === 'out' || type === 'in') && (limit === null || isCents(limit)));
-    return { id, name, type, limit };
+    // I dati salvati prima delle icone non le hanno: si ricavano dal nome iniziale.
+    icon ??= DEFAULT_ICONS[type][LANGS[saved].defaults[type].indexOf(name)] ?? (id === FALLBACK[type] ? 'shapes' : NEW_ICON);
+    check(typeof icon === 'string' && Object.hasOwn(CATEGORY_ICONS, icon));
+    return { id, name, type, icon, limit };
   });
   const typeOf = new Map(categories.map((c) => [c.id, c.type]));
   check(typeOf.get(FALLBACK.out) === 'out' && typeOf.get(FALLBACK.in) === 'in');

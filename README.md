@@ -10,7 +10,7 @@ A small personal expense tracker for the phone, in Italian, English and Spanish.
 - Shows each month's balance, spending by category, and how spending compares with the month before.
 - Repeats monthly items such as rent or salary automatically.
 - Handles shared expenses: enter the full amount, mark it "Shared", and only your half counts.
-- Lets you edit categories and set an optional monthly limit for each expense category.
+- Gives each category a coloured icon you can change. You can also edit categories and set an optional monthly limit for each expense category.
 - Starts in the phone's language when it is one of the three, and lets you change it in the settings.
 - Backs up and restores all data as a file, and exports a CSV for Excel (Italian format).
 
@@ -32,6 +32,7 @@ Plain HTML, CSS and JavaScript, with no dependencies and no build step.
 | --- | --- |
 | `core.js` | Logic: amounts, recurring items, monthly summary, backup, CSV |
 | `i18n.js` | Texts and formats for each language |
+| `icons.js` | [Lucide](https://lucide.dev) icons, under the licence in `icons-LICENSE.txt` |
 | `app.js` | User interface and storage |
 | `sw.js` | Offline support; update `VERSION` when any app file changes |
 

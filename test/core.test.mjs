@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as c from '../core.js';
+import { CATEGORY_ICONS } from '../icons.js';
 import { LANGS, pickLang, useLang } from '../i18n.js';
 
 test.afterEach(() => useLang('it'));
@@ -98,7 +99,7 @@ test('backup: file non validi rifiutati', () => {
     broken((s) => { s.entries[0].type = 'in'; }), broken((s) => { s.entries[0].note = null; }),
     broken((s) => { s.entries.push(s.entries[0]); }), broken((s) => { s.entries.push(null); }),
     broken((s) => { s.recurring[0].next = 'mai'; }), broken((s) => { s.recurring[0].day = 0; }),
-    broken((s) => { s.lang = 'fr'; }), broken((s) => { s.lang = ['it']; }),
+    broken((s) => { s.lang = 'fr'; }), broken((s) => { s.categories[0].icon = 'toString'; }), broken((s) => { s.lang = ['it']; }),
     broken((s) => { s.categories = s.categories.filter((x) => x.id !== 'altro-in'); }),
   ];
   for (const text of bad) assert.throws(() => c.parseState(text), /backup valido/, text.slice(0, 40));
@@ -139,6 +140,7 @@ test('in comune: conta la metà, anche nelle ricorrenze, nel backup e nel CSV', 
 test('lingue: stesse chiavi, stessi parametri, nessun testo vuoto', () => {
   const shape = (v) => (typeof v === 'function' ? `f${v.length}` : Array.isArray(v) ? v.map(shape) : typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, shape(v[k])])) : typeof v);
   for (const texts of Object.values(LANGS)) {
+    assert.deepEqual(Object.keys(texts.icons), Object.keys(CATEGORY_ICONS));
     assert.deepEqual(shape(texts), shape(LANGS.it), texts.name);
     assert.ok(!Object.values(texts).flat().includes(''));
     for (const names of Object.values(texts.defaults)) assert.ok(names.every((n) => n.length <= c.MAX_NAME) && new Set(names).size === names.length);
@@ -188,4 +190,14 @@ test('lingue: confronto col mese prima, anche il primo giorno', () => {
   assert.equal(LANGS.it.comparison(0, false, 'maggio', 1), 'Hai speso quanto nel primo giorno di maggio.');
   assert.equal(LANGS.en.comparison('€5', true, 'April', 3), 'You spent €5 more than in the first 3 days of April.');
   assert.equal(LANGS.es.comparison('5 €', true, 'abril', 1), 'Has gastado 5 € más que el primer día de abril.');
+});
+
+test('icone: i dati salvati prima le ricevono dal nome, le altre categorie una generica', () => {
+  let s = c.addCategory(c.changeLanguage(c.newState('2026-12-01'), 'es'), 'out', 'Gato');
+  s = c.renameCategory(s, 'altro-out', 'Varie');
+  const icons = c.newState('2026-12-01').categories.map((x) => x.icon);
+  const old = { ...s, categories: s.categories.map(({ icon, ...x }) => x) };
+  assert.deepEqual(c.parseState(JSON.stringify(old)).categories.map((x) => x.icon), icons.toSpliced(6, 0, 'tag'));
+  s = c.setIcon(s, s.categories[0].id, 'car');
+  assert.deepEqual(c.parseState(JSON.stringify(s)), s);
 });
