@@ -1,0 +1,133 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as c from '../core.js';
+
+const entry = (over = {}) => ({ type: 'out', cents: 1000, total: null, cat: 'altro-out', date: '2026-12-10', note: '', ...over });
+const dates = (s) => s.entries.map((e) => e.date);
+
+test('importi: formati accettati e rifiutati', () => {
+  const ok = { '12,50': 1250, '12.50': 1250, '12,5': 1250, '7': 700, '0,01': 1, '1.234,56': 123456, '1.234': 123400, ' 19,99 € ': 1999, '4,35': 435 };
+  for (const [text, cents] of Object.entries(ok)) assert.equal(c.parseCents(text), cents, text);
+  for (const text of ['', ' ', '0', '0,00', '-5', 'abc', '1,234', '12,', '1e3', '12,5,0', '99999999999']) assert.equal(c.parseCents(text), null, text);
+});
+
+test('date: valide, inesistenti e somma dei mesi', () => {
+  assert.ok(c.isDate('2028-02-29'));
+  for (const d of ['2026-02-29', '2026-13-01', '2026-04-31', '2026-01-00', '', null, '1999-01-01']) assert.ok(!c.isDate(d), String(d));
+  assert.equal(c.addMonths('2026-12', 1), '2027-01');
+  assert.equal(c.addMonths('2026-01', -1), '2025-12');
+});
+
+test('ricorrenti: recupera i mesi saltati, giorno 31 sui mesi corti, mai doppie', () => {
+  let s = c.addEntry(c.newState('2027-01-31'), entry({ date: '2027-01-31' }), true, '2027-01-31');
+  assert.deepEqual(dates(s), ['2027-01-31']);
+  s = c.runRecurring(s, '2027-02-27');
+  assert.equal(s.entries.length, 1);
+  s = c.runRecurring(s, '2027-04-30');
+  assert.deepEqual(dates(s), ['2027-01-31', '2027-02-28', '2027-03-31', '2027-04-30']);
+  assert.equal(c.runRecurring(s, '2027-04-30'), s);
+  // Una voce generata e poi eliminata non torna.
+  assert.equal(c.runRecurring(c.deleteEntry(s, s.entries[3].id), '2027-04-30').entries.length, 3);
+});
+
+test('ricorrenti: iniziate nel passato, modificate e interrotte', () => {
+  let s = c.addEntry(c.newState('2026-12-23'), entry({ date: '2026-10-31' }), true, '2026-12-23');
+  assert.deepEqual(dates(s), ['2026-10-31', '2026-11-30']);
+  s = c.runRecurring(s, '2027-01-31');
+  const rule = s.recurring[0];
+  assert.equal(c.nextDate(rule), '2027-02-28');
+  s = c.updateRule(s, { ...rule, cents: 5000, date: '2027-02-28' });
+  assert.equal(s.recurring[0].day, 31);
+  assert.equal(c.runRecurring(s, '2027-02-28').entries.at(-1).cents, 5000);
+  s = c.updateRule(s, { ...rule, date: '2027-03-05' });
+  assert.deepEqual([s.recurring[0].day, s.recurring[0].next], [5, '2027-03']);
+  assert.equal(c.runRecurring(c.deleteRule(s, rule.id), '2030-01-01').entries.length, s.entries.length);
+});
+
+test('categorie: eliminarne una usata sposta voci e ricorrenze in Altro', () => {
+  let s = c.addCategory(c.newState('2026-12-01'), 'out', '  Animali ');
+  const id = s.categories.find((x) => x.name === 'Animali').id;
+  s = c.addEntry(s, entry({ cat: id }), true, '2026-12-10');
+  s = c.deleteCategory(s, id);
+  assert.equal(s.entries[0].cat, 'altro-out');
+  assert.equal(s.recurring[0].cat, 'altro-out');
+  c.parseState(JSON.stringify(s));
+});
+
+test('categorie: nomi e limiti non validi rifiutati', () => {
+  const s = c.newState('2026-12-01');
+  for (const name of ['', '  ', 'casa', 'x'.repeat(31)]) assert.throws(() => c.addCategory(s, 'out', name), Error, name);
+  assert.throws(() => c.renameCategory(s, s.categories[0].id, 'Casa'));
+  assert.equal(c.renameCategory(s, s.categories[0].id, 'Cibo').categories[0].name, 'Cibo');
+  assert.throws(() => c.setLimit(s, s.categories[0].id, '-3'));
+  assert.equal(c.setLimit(s, s.categories[0].id, '200').categories[0].limit, 20000);
+  assert.equal(c.setLimit(s, s.categories[0].id, '').categories[0].limit, null);
+});
+
+test('riepilogo: totali esatti, confronto sugli stessi giorni, mese vuoto', () => {
+  let s = c.newState('2026-11-01');
+  for (const e of [
+    entry({ date: '2026-11-05', cents: 3000 }), entry({ date: '2026-11-28', cents: 9000 }),
+    entry({ cents: 10 }), entry({ cents: 20, cat: s.categories[0].id }), entry({ type: 'in', cat: 'altro-in', cents: 100000 }),
+  ]) s = c.addEntry(s, e, false, '2026-12-23');
+  const dec = c.summary(s, '2026-12', '2026-12-23');
+  assert.deepEqual([dec.income, dec.spent, dec.balance], [100000, 30, 99970]);
+  assert.deepEqual(dec.comparison, { diff: 30 - 3000, untilDay: 23 });
+  assert.deepEqual(dec.byCategory.map((r) => r.cents), [20, 10]);
+  assert.deepEqual(c.summary(s, '2026-12', '2027-01-02').comparison, { diff: 30 - 12000, untilDay: null });
+  const empty = c.summary(s, '2025-01', '2026-12-23');
+  assert.deepEqual([empty.balance, empty.entries.length, empty.comparison], [0, 0, null]);
+});
+
+test('backup: andata e ritorno identici', () => {
+  let s = c.addEntry(c.newState('2026-12-01'), entry({ note: 'caffè; "bar" 🍰' }), true, '2026-12-23');
+  s = c.setLimit(s, s.categories[1].id, '99,90');
+  assert.deepEqual(c.parseState(JSON.stringify(s)), s);
+});
+
+test('backup: file non validi rifiutati', () => {
+  const good = c.addEntry(c.newState('2026-12-01'), entry(), true, '2026-12-23');
+  const broken = (change) => { const s = structuredClone(good); change(s); return JSON.stringify(s); };
+  const bad = [
+    '', 'ciao', 'null', '[]', '{}', '{"version":2}',
+    broken((s) => { s.entries[0].cents = 1.5; }), broken((s) => { s.entries[0].cents = '10'; }),
+    broken((s) => { s.entries[0].date = '2026-02-30'; }), broken((s) => { s.entries[0].cat = 'manca'; }),
+    broken((s) => { s.entries[0].type = 'in'; }), broken((s) => { s.entries[0].note = null; }),
+    broken((s) => { s.entries.push(s.entries[0]); }), broken((s) => { s.entries.push(null); }),
+    broken((s) => { s.recurring[0].next = 'mai'; }), broken((s) => { s.recurring[0].day = 0; }),
+    broken((s) => { s.categories = s.categories.filter((x) => x.id !== 'altro-in'); }),
+  ];
+  for (const text of bad) assert.throws(() => c.parseState(text), /backup valido/, text.slice(0, 40));
+});
+
+test('promemoria di backup dopo 30 giorni', () => {
+  const empty = c.newState('2026-11-01');
+  assert.ok(!c.backupDue(empty, '2027-11-01'));
+  const s = c.addEntry(empty, entry(), false, '2026-11-01');
+  assert.ok(!c.backupDue(s, '2026-12-01'));
+  assert.ok(c.backupDue(s, '2026-12-02'));
+  assert.ok(!c.backupDue({ ...s, lastBackup: '2026-12-02' }, '2026-12-23'));
+});
+
+test('CSV per Excel italiano, senza formule eseguibili', () => {
+  let s = c.addEntry(c.newState('2026-12-01'), entry({ cents: 123456, note: '=1+1;"x"' }), false, '2026-12-23');
+  s = c.addEntry(s, entry({ type: 'in', cat: 'altro-in', cents: 5, date: '2026-12-01' }), false, '2026-12-23');
+  assert.equal(c.toCsv(s), '\uFEFFData;Tipo;Categoria;Importo;Nota;Totale in comune\r\n01/12/2026;Entrata;"Altro";0,05;"";\r\n10/12/2026;Spesa;"Altro";-1234,56;"\'=1+1;""x""";\r\n');
+});
+
+test('in comune: conta la metà, anche nelle ricorrenze, nel backup e nel CSV', () => {
+  assert.deepEqual([c.half(5000), c.half(1001), c.half(1)], [2500, 501, 1]);
+  const shared = entry({ cents: 501, total: 1001, date: '2026-11-10' });
+  let s = c.addEntry(c.newState('2026-11-01'), shared, true, '2026-12-23');
+  assert.deepEqual(s.entries.map((e) => [e.cents, e.total]), [[501, 1001], [501, 1001]]);
+  assert.equal(c.summary(s, '2026-12', '2026-12-23').spent, 501);
+  assert.deepEqual(c.parseState(JSON.stringify(s)), s);
+  assert.match(c.toCsv(s), /;-5,01;"";-10,01\r\n/);
+  s = c.updateRule(s, { ...s.recurring[0], cents: 1001, total: null, date: '2027-01-10' });
+  assert.equal(c.runRecurring(s, '2027-01-10').entries.at(-1).total, null);
+  for (const change of [{ cents: 500 }, { total: -1 }, { type: 'in', cat: 'altro-in' }]) {
+    const bad = structuredClone(s);
+    Object.assign(bad.entries[0], change);
+    assert.throws(() => c.parseState(JSON.stringify(bad)), /backup valido/);
+  }
+});

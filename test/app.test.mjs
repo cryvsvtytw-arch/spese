@@ -1,0 +1,300 @@
+import test, { before, after, beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+
+const { chromium, devices } = createRequire(import.meta.url)('playwright');
+const ROOT = new URL('../', import.meta.url);
+const TYPES = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', webmanifest: 'application/manifest+json' };
+let browser, server, url, requests, context, page, errors;
+
+function serve() {
+  return new Promise((done) => {
+    server = createServer(async (req, res) => {
+      requests.push(`${req.method} ${req.url}`);
+      const name = req.url === '/' ? 'index.html' : req.url.slice(1);
+      try {
+        const body = await readFile(new URL(name, ROOT));
+        res.writeHead(200, { 'content-type': TYPES[name.split('.').pop()] }).end(body);
+      } catch { res.writeHead(404).end(); }
+    }).listen(0, () => { url = `http://localhost:${server.address().port}/`; done(); });
+  });
+}
+
+/** Un iPhone con l'app aperta dalla schermata Home, al 23 dicembre 2026. */
+async function phone({ standalone = true } = {}) {
+  const ctx = await browser.newContext({ ...devices['iPhone 15'], locale: 'it-IT', timezoneId: 'Europe/Rome' });
+  await ctx.clock.setFixedTime(new Date('2026-12-23T10:00:00+01:00'));
+  await ctx.addInitScript((v) => Object.defineProperty(navigator, 'standalone', { value: v }), standalone);
+  return ctx;
+}
+async function open(ctx) {
+  const p = await ctx.newPage();
+  p.on('pageerror', (e) => errors.push(e.message));
+  p.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  p.on('dialog', (d) => d.accept());
+  await p.goto(url);
+  return p;
+}
+
+const tab = (name, p = page) => p.locator('#tabs').getByRole('button', { name }).tap();
+const text = async (selector, p = page) => (await p.locator(selector).innerText()).replaceAll('\u00a0', ' ');
+async function add(amount, cat, { type = 'Spesa', date, note, repeat } = {}, p = page) {
+  await tab('Aggiungi', p);
+  await p.getByRole('radio', { name: type, exact: true }).first().check({ force: true });
+  await p.getByLabel('Importo').fill(amount);
+  await p.locator('.cats').getByRole('radio', { name: cat, exact: true }).check({ force: true });
+  if (date) await p.getByLabel('Data').fill(date);
+  if (note) await p.getByLabel('Nota').fill(note);
+  if (repeat) await p.getByLabel('Ripeti ogni mese').check();
+  await p.getByRole('button', { name: 'Salva' }).tap();
+}
+const saved = (p = page) => p.evaluate(() => JSON.parse(localStorage.getItem('spese')));
+const file = (name, content) => ({ name, mimeType: 'application/json', buffer: Buffer.from(content) });
+
+before(async () => { browser = await chromium.launch(); });
+after(() => browser.close());
+beforeEach(async () => { requests = []; errors = []; await serve(); context = await phone(); page = await open(context); });
+afterEach(async () => { await context.close(); server.closeAllConnections(); server.close(); });
+
+test('spesa ed entrata: salvataggio e riepilogo del mese', async () => {
+  assert.equal(await page.getByLabel('Data').inputValue(), '2026-12-23');
+  await add('12,50', 'Ristoranti', { note: 'Pizza <b>' });
+  assert.match(await text('#toast'), /Spesa salvata: 12,50 €, Ristoranti/);
+  assert.equal(await page.getByLabel('Importo').inputValue(), '');
+  await add('7.50', 'Casa');
+  await add('1.500', 'Stipendio', { type: 'Entrata' });
+  await add('30', 'Casa', { date: '2026-11-10' });
+  await tab('Mese');
+  assert.equal(await page.locator('h1').innerText(), 'novembre 2026');
+  await page.getByRole('button', { name: 'Mese successivo' }).tap();
+  assert.deepEqual([await text('#income'), await text('#spent'), await text('#balance')], ['1.500,00 €', '20,00 €', '1.480,00 €']);
+  assert.equal(await text('#comparison'), 'Hai speso 10,00 € in meno rispetto ai primi 23 giorni di novembre.');
+  assert.deepEqual((await page.locator('.bars .line').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ')), ['Ristoranti 12,50 € 63%', 'Casa 7,50 € 38%']);
+  assert.match(await text('main'), /Pizza <b>/);
+  await page.getByRole('button', { name: 'Mese successivo' }).tap();
+  assert.match(await text('main'), /gennaio 2027[\s\S]*Nessuna voce/);
+  assert.deepEqual(errors, []);
+});
+
+test('importi e categoria mancanti vengono rifiutati con un messaggio', async () => {
+  for (const bad of ['', '0', '-3', 'abc']) {
+    await page.getByLabel('Importo').fill(bad);
+    await page.getByRole('button', { name: 'Salva' }).tap();
+    assert.match(await text('#amount-error'), /maggiore di zero/);
+  }
+  assert.match(await text('#cat-error'), /Scegli una categoria/);
+  await page.getByLabel('Data').fill('');
+  await page.getByRole('button', { name: 'Salva' }).tap();
+  assert.match(await text('#date-error'), /data valida/);
+  assert.equal(await saved(), null);
+});
+
+test('modifica ed elimina una voce', async () => {
+  await add('10', 'Casa');
+  await tab('Mese');
+  await page.locator('.list .row').tap();
+  await page.getByLabel('Importo').fill('25');
+  await page.getByRole('button', { name: 'Salva modifiche' }).tap();
+  assert.equal(await text('#spent'), '25,00 €');
+  await page.locator('.list .row').tap();
+  await page.getByRole('button', { name: 'Elimina voce' }).tap();
+  assert.equal((await saved()).entries.length, 0);
+  assert.equal(await text('#balance'), '0,00 €');
+});
+
+test('in comune: si scrive il totale, conta la metà; si può togliere dopo', async () => {
+  await tab('Impostazioni');
+  await page.getByLabel('Limite mensile per Casa').fill('30');
+  await tab('Aggiungi');
+  await page.getByLabel('In comune').check();
+  assert.match(await text('#share'), /Scrivi il totale/);
+  await page.getByLabel('Importo').fill('50');
+  assert.equal(await text('#share'), 'La tua parte: 25,00 €');
+  await page.locator('.cats').getByRole('radio', { name: 'Casa' }).check({ force: true });
+  await page.getByLabel('Ripeti ogni mese').check();
+  await page.getByRole('button', { name: 'Salva' }).tap();
+  assert.equal(await text('#toast'), 'Spesa salvata: 25,00 € (la tua parte), Casa.');
+  assert.ok(!await page.getByLabel('In comune').isChecked());
+  await tab('Impostazioni');
+  assert.match(await text('.list'), /In comune, totale 50,00 €[\s\S]*25,00 €/);
+  await tab('Mese');
+  assert.equal(await text('#spent'), '25,00 €');
+  assert.match(await text('.bars'), /restano 5,00 €/);
+  assert.match(await text('.list'), /In comune, totale 50,00 €[\s\S]*25,00 €/);
+  await page.locator('.list .row').tap();
+  assert.equal(await page.getByLabel('Importo').inputValue(), '50,00');
+  await page.getByLabel('In comune').uncheck();
+  await page.getByRole('button', { name: 'Salva modifiche' }).tap();
+  assert.equal(await text('#spent'), '50,00 €');
+  assert.match(await text('.bars'), /superato di 20,00 €/);
+
+  // Passando a Entrata l'interruttore sparisce e l'importo conta per intero.
+  await tab('Aggiungi');
+  await page.getByLabel('In comune').check();
+  await add('100', 'Regali', { type: 'Entrata' });
+  assert.deepEqual((await saved()).entries.map((e) => [e.cents, e.total]), [[5000, null], [10000, null]]);
+});
+
+test('categorie e limite: aggiungi, rinomina, limite superato, elimina', async () => {
+  await tab('Impostazioni');
+  await page.getByLabel('Nuova categoria, categorie di spesa').fill('Animali');
+  await page.locator('.add-cat button').first().tap();
+  await page.getByLabel('Limite mensile per Animali').fill('20');
+  await page.getByLabel('Nome della categoria Animali').fill('Gatto');
+  await page.getByLabel('Nome della categoria Casa').fill('gatto');
+  await page.getByLabel('Nome della categoria Casa').blur();
+  assert.match(await text('#toast'), /esiste già/);
+  await add('15', 'Gatto');
+  await tab('Mese');
+  assert.match(await text('.bars'), /Limite 20,00 €, restano 5,00 €/);
+  await add('10', 'Gatto');
+  assert.match(await text('#toast'), /Limite superato di 5,00 €/);
+  await tab('Mese');
+  assert.match(await text('.bars .error'), /Limite di 20,00 € superato di 5,00 €/);
+  await tab('Impostazioni');
+  await page.getByRole('button', { name: 'Elimina Gatto' }).tap();
+  await tab('Mese');
+  assert.match(await text('.bars'), /Altro\s+25,00 €/);
+});
+
+test('ricorrenti: recupero alla riapertura, modifica e interruzione', async () => {
+  await add('800', 'Casa', { note: 'Affitto', date: '2026-12-05', repeat: true });
+  await page.close();
+  await context.clock.setFixedTime(new Date('2027-02-10T10:00:00+01:00'));
+  page = await open(context);
+  await page.reload();
+  assert.deepEqual((await saved()).entries.map((e) => e.date), ['2026-12-05', '2027-01-05', '2027-02-05']);
+  // Aperta da ieri: al ritorno in primo piano la data è quella nuova e la scadenza viene creata.
+  await context.clock.setFixedTime(new Date('2027-03-05T10:00:00+01:00'));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  assert.equal((await saved()).entries.length, 4);
+  assert.equal(await page.getByLabel('Data').inputValue(), '2027-03-05');
+  await tab('Impostazioni');
+  await page.locator('.list .row').tap();
+  await page.getByLabel('Prossima data').fill('2027-03-05');
+  await page.getByRole('button', { name: 'Salva modifiche' }).tap();
+  assert.match(await text('#date-error'), /futura/);
+  await page.getByRole('button', { name: 'Interrompi' }).tap();
+  const end = await saved();
+  assert.deepEqual([end.recurring.length, end.entries.length], [0, 4]);
+});
+
+test('offline: riaperta senza rete e senza server, i dati ci sono', async () => {
+  await add('9', 'Svago');
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.close();
+  server.closeAllConnections();
+  server.close();
+  await context.setOffline(true);
+  page = await open(context);
+  await tab('Mese');
+  assert.equal(await text('#spent'), '9,00 €');
+  await add('1', 'Svago');
+  assert.equal((await saved()).entries.length, 2);
+});
+
+test('backup: esportazione, ripristino identico, file sbagliato rifiutato, promemoria', async () => {
+  await add('42', 'Salute', { repeat: true });
+  await context.clock.setFixedTime(new Date('2027-01-22T10:00:00+01:00'));
+  await page.reload();
+  assert.equal(await page.locator('.notice').count(), 0);
+  await context.clock.setFixedTime(new Date('2027-01-23T10:00:00+01:00'));
+  await page.reload();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('.notice button').tap()]);
+  assert.equal(download.suggestedFilename(), 'spese-backup-2027-01-23.json');
+  const content = await readFile(await download.path(), 'utf8');
+  await page.waitForFunction(() => !document.querySelector('.notice'));
+  const original = await saved();
+  assert.deepEqual(JSON.parse(content), original);
+
+  await tab('Impostazioni');
+  await page.locator('#restore').setInputFiles(file('foto.json', '{"version":1}'));
+  await page.waitForFunction(() => document.getElementById('toast').textContent.includes('non è un backup valido'));
+  assert.deepEqual(await saved(), original);
+
+  const other = await phone();
+  await other.clock.setFixedTime(new Date('2027-01-23T10:00:00+01:00'));
+  const second = await open(other);
+  assert.equal(await saved(second), null);
+  await tab('Impostazioni', second);
+  await second.locator('#restore').setInputFiles(file('b.json', content));
+  await second.locator('#balance').waitFor();
+  assert.deepEqual(await saved(second), original);
+  await other.close();
+});
+
+test('backup annullato dal foglio di condivisione: non conta come fatto', async () => {
+  await add('5', 'Casa');
+  await page.evaluate(() => {
+    navigator.canShare = () => true;
+    navigator.share = async ({ files }) => { window.shared = files[0].name; throw new DOMException('', 'AbortError'); };
+  });
+  await tab('Impostazioni');
+  await page.getByRole('button', { name: 'Fai un backup' }).tap();
+  await page.waitForFunction(() => window.shared);
+  assert.equal((await saved()).lastBackup, null);
+  await page.evaluate(() => { navigator.share = async () => {}; });
+  await page.getByRole('button', { name: 'Fai un backup' }).tap();
+  await page.getByText('Ultimo backup: 23 dicembre 2026').waitFor();
+});
+
+test('esportazione per Excel', async () => {
+  await add('3,20', 'Trasporti', { note: 'Bus' });
+  await tab('Impostazioni');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Esporta per Excel' }).tap()]);
+  assert.match(await readFile(await download.path(), 'utf8'), /^\uFEFFData;.*\r\n23\/12\/2026;Spesa;"Trasporti";-3,20;"Bus";\r\n$/);
+});
+
+test('due telefoni: archivi separati; in rete passano solo i file dell\'app', async () => {
+  await add('77', 'Casa', { note: 'segreto' });
+  const other = await phone();
+  const second = await open(other);
+  await tab('Mese', second);
+  assert.equal(await text('#balance', second), '0,00 €');
+  await add('1', 'Spesa', {}, second);
+  await page.reload();
+  assert.deepEqual((await saved()).entries.map((e) => e.cents), [7700]);
+  await other.close();
+  const allowed = /^GET \/(index\.html|style\.css|app\.js|core\.js|sw\.js|manifest\.webmanifest|icon-\d+\.png)?$/;
+  assert.deepEqual(requests.filter((r) => !allowed.test(r)), []);
+  // La CSP blocca qualsiasi invio, anche se il codice provasse a farlo.
+  assert.equal(await page.evaluate((u) => fetch(u).then(() => 'inviato', () => 'bloccato'), url), 'bloccato');
+});
+
+test('iPhone fuori dalla schermata Home: solo istruzioni', async () => {
+  const safari = await phone({ standalone: false });
+  const p = await open(safari);
+  assert.match(await text('main', p), /Aggiungi alla schermata Home/);
+  assert.equal(await p.locator('input').count(), 0);
+  assert.ok(!await p.locator('#tabs').isVisible());
+  await safari.close();
+});
+
+test('dati illeggibili o memoria piena: niente viene perso né dato per salvato', async () => {
+  await add('5', 'Casa');
+  const good = await saved();
+  await page.evaluate(() => { Storage.prototype.setItem = () => { throw new DOMException('', 'QuotaExceededError'); }; });
+  await add('6', 'Casa');
+  assert.match(await text('#toast'), /non salvata/);
+  assert.equal(await page.getByLabel('Importo').inputValue(), '6');
+  assert.deepEqual(await saved(), good);
+  await page.reload();
+  await page.evaluate(() => localStorage.setItem('spese', '{rotto'));
+  await page.reload();
+  assert.match(await text('h1'), /Non riesco a leggere/);
+  assert.equal(await page.evaluate(() => localStorage.getItem('spese')), '{rotto');
+  await page.locator('#restore').setInputFiles(file('b.json', JSON.stringify(good)));
+  await page.locator('#balance').waitFor();
+  assert.deepEqual(await saved(), good);
+});
+
+test('sw.js: VERSION corrisponde ai file, altrimenti i telefoni non si aggiornano', async () => {
+  const sw = await readFile(new URL('sw.js', ROOT), 'utf8');
+  const files = JSON.parse(sw.match(/FILES = (\[.*\])/)[1].replaceAll("'", '"'));
+  const hash = createHash('sha256');
+  for (const f of files) hash.update(await readFile(new URL(f === './' ? 'index.html' : f, ROOT)));
+  assert.equal(sw.match(/VERSION = '(.*)'/)[1], hash.digest('hex').slice(0, 12));
+});
