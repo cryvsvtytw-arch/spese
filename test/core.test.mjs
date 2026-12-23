@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as c from '../core.js';
+import { LANGS, pickLang, useLang } from '../i18n.js';
+
+test.afterEach(() => useLang('it'));
 
 const entry = (over = {}) => ({ type: 'out', cents: 1000, total: null, cat: 'altro-out', date: '2026-12-10', note: '', ...over });
 const dates = (s) => s.entries.map((e) => e.date);
@@ -95,6 +98,7 @@ test('backup: file non validi rifiutati', () => {
     broken((s) => { s.entries[0].type = 'in'; }), broken((s) => { s.entries[0].note = null; }),
     broken((s) => { s.entries.push(s.entries[0]); }), broken((s) => { s.entries.push(null); }),
     broken((s) => { s.recurring[0].next = 'mai'; }), broken((s) => { s.recurring[0].day = 0; }),
+    broken((s) => { s.lang = 'fr'; }), broken((s) => { s.lang = ['it']; }),
     broken((s) => { s.categories = s.categories.filter((x) => x.id !== 'altro-in'); }),
   ];
   for (const text of bad) assert.throws(() => c.parseState(text), /backup valido/, text.slice(0, 40));
@@ -130,4 +134,58 @@ test('in comune: conta la metà, anche nelle ricorrenze, nel backup e nel CSV', 
     Object.assign(bad.entries[0], change);
     assert.throws(() => c.parseState(JSON.stringify(bad)), /backup valido/);
   }
+});
+
+test('lingue: stesse chiavi, stessi parametri, nessun testo vuoto', () => {
+  const shape = (v) => (typeof v === 'function' ? `f${v.length}` : Array.isArray(v) ? v.map(shape) : typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, shape(v[k])])) : typeof v);
+  for (const texts of Object.values(LANGS)) {
+    assert.deepEqual(shape(texts), shape(LANGS.it), texts.name);
+    assert.ok(!Object.values(texts).flat().includes(''));
+    for (const names of Object.values(texts.defaults)) assert.ok(names.every((n) => n.length <= c.MAX_NAME) && new Set(names).size === names.length);
+  }
+  assert.deepEqual([pickLang(['fr-FR', 'es-MX', 'en-US']), pickLang(['EN']), pickLang(['de']), pickLang([])], ['es', 'en', 'it', 'it']);
+});
+
+test('lingue: importi scritti e mostrati nel formato giusto', () => {
+  const plain = (cents) => c.formatCents(cents).replace(/\s/g, ' ');
+  assert.equal(plain(123450), '1.234,50 €');
+  useLang('es');
+  assert.equal(plain(123450), '1.234,50 €');
+  assert.equal(c.parseCents('1.234,50'), 123450);
+  useLang('en');
+  assert.equal(plain(123450), '€1,234.50');
+  assert.deepEqual(['12.50', '12,50', '1,234', '1,234.5', '1.234', '1.234,50'].map(c.parseCents), [1250, 1250, 123400, 123450, null, null]);
+  for (const code of Object.keys(LANGS)) { useLang(code); assert.equal(c.parseCents(c.plainCents(123456)), 123456); }
+});
+
+test('lingue: il cambio traduce solo le categorie iniziali e non perde nulla', () => {
+  let s = c.addCategory(c.newState('2026-12-01'), 'out', 'Gatto');
+  s = c.addCategory(s, 'out', 'Health');
+  s = c.renameCategory(s, s.categories.find((x) => x.name === 'Casa').id, 'Affitto');
+  s = c.addEntry(s, entry({ note: 'Casa' }), true, '2026-12-23');
+  const en = c.changeLanguage(s, 'en');
+  // "Salute" resta così: "Health" esiste già.
+  assert.deepEqual(en.categories.map((x) => x.name), ['Groceries', 'Affitto', 'Transport', 'Restaurants', 'Salute', 'Leisure', 'Gatto', 'Health', 'Other', 'Salary', 'Gifts', 'Refunds', 'Other']);
+  assert.deepEqual([en.entries, en.recurring], [s.entries, s.recurring]);
+  assert.deepEqual(c.parseState(JSON.stringify(en)), en);
+  const fresh = c.newState('2026-12-01');
+  assert.deepEqual(c.changeLanguage(c.changeLanguage(c.changeLanguage(fresh, 'en'), 'es'), 'it'), fresh);
+});
+
+test('lingue: i dati salvati prima della scelta sono in italiano', () => {
+  const { lang, ...old } = c.newState('2026-12-01');
+  assert.equal(c.parseState(JSON.stringify(old)).lang, 'it');
+});
+
+test('lingue: il CSV traduce le intestazioni, i numeri restano nel formato italiano', () => {
+  useLang('en');
+  const s = c.addEntry(c.newState('2026-12-01'), entry({ cents: 123456 }), false, '2026-12-23');
+  assert.equal(c.toCsv(s), '\uFEFFDate;Type;Category;Amount;Note;Shared total\r\n10/12/2026;Expense;"Other";-1234,56;"";\r\n');
+});
+
+test('lingue: confronto col mese prima, anche il primo giorno', () => {
+  assert.equal(LANGS.it.comparison('5 €', false, 'aprile', null), 'Hai speso 5 € in meno rispetto ad aprile.');
+  assert.equal(LANGS.it.comparison(0, false, 'maggio', 1), 'Hai speso quanto nel primo giorno di maggio.');
+  assert.equal(LANGS.en.comparison('€5', true, 'April', 3), 'You spent €5 more than in the first 3 days of April.');
+  assert.equal(LANGS.es.comparison('5 €', true, 'abril', 1), 'Has gastado 5 € más que el primer día de abril.');
 });

@@ -1,6 +1,6 @@
 // VERSION dipende dal contenuto dei file: se non è aggiornata, il test fallisce e indica il valore giusto.
-const VERSION = '59afde2ccab0';
-const FILES = ['./', 'style.css', 'app.js', 'core.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+const VERSION = '9e3ff6a31478';
+const FILES = ['./', 'style.css', 'app.js', 'core.js', 'i18n.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 const CACHE = `spese-${VERSION}`;
 
 self.addEventListener('install', (e) => {

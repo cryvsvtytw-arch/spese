@@ -1,4 +1,5 @@
 import * as core from './core.js';
+import { LANGS, lang, pickLang, tr, useLang } from './i18n.js';
 
 const KEY = 'spese';
 const main = document.getElementById('main');
@@ -28,11 +29,11 @@ function h(tag, props = {}, ...children) {
 const button = (cls, text, onclick, props) => h('button', { type: 'button', class: cls, onclick, ...props }, text);
 const money = (cents) => h('span', { class: 'num' }, core.formatCents(cents));
 const signed = (e) => h('span', { class: e.type === 'in' ? 'num income' : 'num' }, (e.type === 'in' ? '+' : '') + core.formatCents(e.cents));
-const sharedText = (e) => e.total && `In comune, totale ${core.formatCents(e.total)}`;
+const sharedText = (e) => e.total && tr.sharedTotal(core.formatCents(e.total));
 const catName = (id) => state.categories.find((c) => c.id === id).name;
 const toDate = (date) => new Date(`${date}T12:00`);
-const longDate = (date) => toDate(date).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' });
-const monthName = (m) => toDate(`${m}-01`).toLocaleDateString('it-IT', { month: 'long', year: 'numeric' });
+const longDate = (date) => toDate(date).toLocaleDateString(tr.locale, { day: 'numeric', month: 'long', year: 'numeric' });
+const monthName = (m) => toDate(`${m}-01`).toLocaleDateString(tr.locale, { month: 'long', year: 'numeric' });
 
 let toastTimer;
 function toast(text) {
@@ -41,15 +42,21 @@ function toast(text) {
   toastTimer = setTimeout(() => { toastEl.textContent = ''; }, 4000);
 }
 
+function setLang(code) {
+  useLang(code);
+  document.documentElement.lang = code;
+}
+
 /** Salva e poi aggiorna lo stato: se il salvataggio fallisce, sullo schermo restano i dati realmente salvati. */
 function commit(next) {
   try {
     localStorage.setItem(KEY, JSON.stringify(next));
   } catch {
-    toast('Modifica non salvata: la memoria del telefono è piena o bloccata.');
+    toast(tr.notSaved);
     return false;
   }
   state = next;
+  setLang(state.lang);
   return true;
 }
 
@@ -61,6 +68,7 @@ function load() {
     state = null;
     return;
   }
+  setLang(state.lang);
   const next = core.runRecurring(state, core.today());
   if (next !== state) commit(next);
 }
@@ -93,10 +101,10 @@ function submitForm(event) {
   event.preventDefault();
   const amount = core.parseCents(form.amount);
   const errors = {
-    amount: amount === null && 'Scrivi un importo maggiore di zero, per esempio 12,50.',
-    cat: !state.categories.some((c) => c.id === form.cat && c.type === form.type) && 'Scegli una categoria.',
-    date: !core.isDate(form.date) ? 'Scegli una data valida.'
-      : form.mode === 'rule' && form.date <= core.today() && 'La prossima data deve essere futura.',
+    amount: amount === null && tr.badAmount,
+    cat: !state.categories.some((c) => c.id === form.cat && c.type === form.type) && tr.noCategory,
+    date: !core.isDate(form.date) ? tr.badDate
+      : form.mode === 'rule' && form.date <= core.today() && tr.pastDate,
   };
   for (const [name, text] of Object.entries(errors)) document.getElementById(`${name}-error`).textContent = text || '';
   const wrong = Object.keys(errors).find((name) => errors[name]);
@@ -114,10 +122,10 @@ function submitForm(event) {
   if (!commit(next)) return;
 
   if (mode !== 'rule') month = core.monthOf(date);
-  let message = mode === 'new' ? `${type === 'out' ? 'Spesa' : 'Entrata'} salvata: ${core.formatCents(cents)}${total ? ' (la tua parte)' : ''}, ${catName(cat)}.` : 'Modifica salvata.';
+  let message = mode === 'new' ? tr.saved(type === 'out', core.formatCents(cents), total, catName(cat)) : tr.changed;
   if (mode !== 'rule' && type === 'out') {
     const row = core.summary(state, month, core.today()).byCategory.find((r) => r.cat.id === cat);
-    if (row?.cat.limit && row.cents > row.cat.limit) message += ` Limite superato di ${core.formatCents(row.cents - row.cat.limit)}.`;
+    if (row?.cat.limit && row.cents > row.cat.limit) message += ` ${tr.overBy(core.formatCents(row.cents - row.cat.limit))}`;
   }
   closeForm();
   toast(message);
@@ -125,24 +133,25 @@ function submitForm(event) {
 
 function removeItem() {
   const { mode, id } = form;
-  const question = mode === 'entry' ? 'Eliminare questa voce?' : 'Interrompere questa voce ricorrente? Le voci già create restano.';
+  const question = mode === 'entry' ? tr.confirmDelete : tr.confirmStop;
   if (!confirm(question)) return;
   if (!commit(mode === 'entry' ? core.deleteEntry(state, id) : core.deleteRule(state, id))) return;
   closeForm();
-  toast(mode === 'entry' ? 'Voce eliminata.' : 'Voce ricorrente interrotta.');
+  toast(mode === 'entry' ? tr.deleted : tr.stopped);
 }
+
+const choice = (name, value, label, checked, onchange) =>
+  h('label', { class: 'choice' }, h('input', { type: 'radio', name, value, checked, onchange }), label);
 
 function viewAdd() {
   const { mode } = form;
-  const title = { new: 'Aggiungi', entry: 'Modifica voce', rule: 'Voce ricorrente' }[mode];
+  const title = { new: tr.add, entry: tr.editEntry, rule: tr.editRule }[mode];
   const bind = (name) => ({ name, id: name, value: form[name], 'aria-describedby': `${name}-error`, oninput: (e) => { form[name] = e.target.value; } });
   const error = (name) => h('p', { class: 'error', id: `${name}-error`, role: 'alert' });
-  const choice = (name, value, label, onchange) =>
-    h('label', { class: 'choice' }, h('input', { type: 'radio', name, value, checked: form[name] === value, onchange }), label);
   const share = h('p', { class: 'muted', id: 'share', role: 'status' });
   const showShare = () => {
     const total = core.parseCents(form.amount);
-    share.textContent = !form.shared ? '' : total ? `La tua parte: ${core.formatCents(core.half(total))}` : 'Scrivi il totale: conta solo la tua metà.';
+    share.textContent = !form.shared ? '' : total ? tr.yourShare(core.formatCents(core.half(total))) : tr.shareHint;
   };
   showShare();
   const setType = (e) => {
@@ -155,26 +164,26 @@ function viewAdd() {
   return [
     h('h1', { tabindex: -1 }, title),
     h('form', { onsubmit: submitForm, novalidate: true },
-      h('fieldset', { class: 'type', 'aria-label': 'Tipo' }, choice('type', 'out', 'Spesa', setType), choice('type', 'in', 'Entrata', setType)),
+      h('fieldset', { class: 'type', 'aria-label': tr.type }, choice('type', 'out', tr.expense, form.type === 'out', setType), choice('type', 'in', tr.income, form.type === 'in', setType)),
       h('div', {},
-        h('label', { class: 'field amount' }, h('span', {}, 'Importo'), h('input', { ...bind('amount'), oninput: (e) => { form.amount = e.target.value; showShare(); }, inputmode: 'decimal', autocomplete: 'off', placeholder: '0,00' }), h('b', { 'aria-hidden': 'true' }, '€')),
+        h('label', { class: 'field amount' }, h('span', {}, tr.amount), h('input', { ...bind('amount'), oninput: (e) => { form.amount = e.target.value; showShare(); }, inputmode: 'decimal', autocomplete: 'off', placeholder: core.plainCents(0) }), h('b', { 'aria-hidden': 'true' }, '€')),
         error('amount'),
         form.type === 'out' && [
-          h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'shared', checked: form.shared, onchange: (e) => { form.shared = e.target.checked; showShare(); } }), 'In comune'),
+          h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'shared', checked: form.shared, onchange: (e) => { form.shared = e.target.checked; showShare(); } }), tr.shared),
           share]),
       h('div', {},
-        h('fieldset', { 'aria-describedby': 'cat-error' }, h('legend', {}, 'Categoria'),
-          h('div', { class: 'cats' }, state.categories.filter((c) => c.type === form.type).map((c) => choice('cat', c.id, c.name, () => { form.cat = c.id; })))),
+        h('fieldset', { 'aria-describedby': 'cat-error' }, h('legend', {}, tr.category),
+          h('div', { class: 'cats' }, state.categories.filter((c) => c.type === form.type).map((c) => choice('cat', c.id, c.name, form.cat === c.id, () => { form.cat = c.id; })))),
         error('cat')),
       h('div', {},
-        h('label', { class: 'field' }, h('span', {}, mode === 'rule' ? 'Prossima data' : 'Data'), h('input', { ...bind('date'), type: 'date' })),
+        h('label', { class: 'field' }, h('span', {}, mode === 'rule' ? tr.nextDate : tr.date), h('input', { ...bind('date'), type: 'date' })),
         error('date')),
-      h('label', { class: 'field' }, h('span', {}, 'Nota (facoltativa)'), h('input', { ...bind('note'), 'aria-describedby': null, maxlength: core.MAX_NOTE, autocomplete: 'off' })),
-      mode === 'new' && h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'repeat', checked: form.repeat, onchange: (e) => { form.repeat = e.target.checked; } }), 'Ripeti ogni mese'),
-      h('button', { class: 'primary save' }, mode === 'new' ? 'Salva' : 'Salva modifiche'),
+      h('label', { class: 'field' }, h('span', {}, tr.note), h('input', { ...bind('note'), 'aria-describedby': null, maxlength: core.MAX_NOTE, autocomplete: 'off' })),
+      mode === 'new' && h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'repeat', checked: form.repeat, onchange: (e) => { form.repeat = e.target.checked; } }), tr.repeat),
+      h('button', { class: 'primary save' }, mode === 'new' ? tr.save : tr.saveChanges),
       mode !== 'new' && h('div', { class: 'stack' },
-        button('secondary', 'Annulla', closeForm),
-        button('danger', mode === 'entry' ? 'Elimina voce' : 'Interrompi', removeItem)),
+        button('secondary', tr.cancel, closeForm),
+        button('danger', mode === 'entry' ? tr.deleteEntry : tr.stopRule, removeItem)),
     ),
   ];
 }
@@ -183,8 +192,7 @@ function viewAdd() {
 
 function comparisonText({ diff, untilDay }) {
   const before = monthName(core.addMonths(month, -1)).split(' ')[0];
-  if (diff === 0) return `Hai speso quanto ${untilDay ? `nei primi ${untilDay} giorni di ${before}` : `a ${before}`}.`;
-  return `Hai speso ${core.formatCents(Math.abs(diff))} ${diff > 0 ? 'in più' : 'in meno'} rispetto ${untilDay ? `ai primi ${untilDay} giorni di ${before}` : `a ${before}`}.`;
+  return tr.comparison(diff && core.formatCents(Math.abs(diff)), diff > 0, before, untilDay);
 }
 
 function categoryBar({ cat, cents }, spent, max) {
@@ -195,8 +203,8 @@ function categoryBar({ cat, cents }, spent, max) {
     h('div', { class: 'line' }, h('span', {}, cat.name), h('span', {}, money(cents), h('span', { class: 'muted num' }, ` ${Math.round((cents / spent) * 100)}%`))),
     bar,
     cat.limit && (over > 0
-      ? h('p', { class: 'error' }, `Limite di ${core.formatCents(cat.limit)} superato di ${core.formatCents(over)}`)
-      : h('p', { class: 'muted' }, `Limite ${core.formatCents(cat.limit)}, restano ${core.formatCents(-over)}`)));
+      ? h('p', { class: 'error' }, tr.limitOver(core.formatCents(cat.limit), core.formatCents(over)))
+      : h('p', { class: 'muted' }, tr.limitLeft(core.formatCents(cat.limit), core.formatCents(-over)))));
 }
 
 function viewMonth() {
@@ -205,23 +213,23 @@ function viewMonth() {
   const list = [];
   for (const [i, e] of entries.entries()) {
     if (e.date !== entries[i - 1]?.date) {
-      list.push(h('h3', {}, toDate(e.date).toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' })), h('ul', { class: 'list' }));
+      list.push(h('h3', {}, toDate(e.date).toLocaleDateString(tr.locale, { weekday: 'long', day: 'numeric', month: 'long' })), h('ul', { class: 'list' }));
     }
     list.at(-1).append(h('li', {}, button('row', [h('span', {}, catName(e.cat), e.note && h('small', {}, e.note), e.total && h('small', {}, sharedText(e))), signed(e)], () => edit('entry', e, e.date))));
   }
   return [
     h('div', { class: 'monthbar' },
-      button('', '‹', go(-1), { 'aria-label': 'Mese precedente', 'data-go': -1 }),
+      button('', '‹', go(-1), { 'aria-label': tr.previousMonth, 'data-go': -1 }),
       h('h1', { tabindex: -1 }, monthName(month)),
-      button('', '›', go(1), { 'aria-label': 'Mese successivo', 'data-go': 1 })),
-    h('p', { class: 'balance' }, h('span', { class: 'muted' }, 'Saldo del mese'), h('strong', { class: 'num', id: 'balance' }, core.formatCents(balance))),
+      button('', '›', go(1), { 'aria-label': tr.nextMonth, 'data-go': 1 })),
+    h('p', { class: 'balance' }, h('span', { class: 'muted' }, tr.balance), h('strong', { class: 'num', id: 'balance' }, core.formatCents(balance))),
     h('dl', { class: 'totals' },
-      h('div', {}, h('dt', {}, 'Entrate'), h('dd', { id: 'income' }, money(income))),
-      h('div', {}, h('dt', {}, 'Uscite'), h('dd', { id: 'spent' }, money(spent)))),
+      h('div', {}, h('dt', {}, tr.totalIn), h('dd', { id: 'income' }, money(income))),
+      h('div', {}, h('dt', {}, tr.totalOut), h('dd', { id: 'spent' }, money(spent)))),
     comparison && h('p', { class: 'muted', id: 'comparison' }, comparisonText(comparison)),
-    byCategory.length > 0 && [h('h2', {}, 'Uscite per categoria'), h('ul', { class: 'bars' }, byCategory.map((r) => categoryBar(r, spent, byCategory[0].cents)))],
-    h('h2', {}, 'Movimenti'),
-    entries.length ? list : h('p', { class: 'muted' }, 'Nessuna voce in questo mese.'),
+    byCategory.length > 0 && [h('h2', {}, tr.byCategory), h('ul', { class: 'bars' }, byCategory.map((r) => categoryBar(r, spent, byCategory[0].cents)))],
+    h('h2', {}, tr.entries),
+    entries.length ? list : h('p', { class: 'muted' }, tr.noEntries),
   ].flat();
 }
 
@@ -241,31 +249,31 @@ function categoryRow(cat) {
   const remove = () => {
     const { name } = state.categories.find((c) => c.id === cat.id);
     const fallback = state.categories.find((c) => c.type === cat.type && core.isFallback(c)).name;
-    if (!confirm(`Eliminare "${name}"? Le sue voci passano a "${fallback}".`)) return;
-    if (commit(core.deleteCategory(state, cat.id))) { render(); toast('Categoria eliminata.'); }
+    if (!confirm(tr.confirmCategory(name, fallback))) return;
+    if (commit(core.deleteCategory(state, cat.id))) { render(); toast(tr.categoryDeleted); }
   };
   return h('li', { class: `cat-row ${cat.type}` },
-    h('input', { value: cat.name, maxlength: core.MAX_NAME, 'aria-label': `Nome della categoria ${cat.name}`, onchange: save((v) => core.renameCategory(state, cat.id, v), (c) => c.name) }),
-    cat.type === 'out' && h('input', { value: limitText(cat), inputmode: 'decimal', placeholder: 'nessuno', 'aria-label': `Limite mensile per ${cat.name}`, onchange: save((v) => core.setLimit(state, cat.id, v), limitText) }),
-    !core.isFallback(cat) && button('', '×', remove, { 'aria-label': `Elimina ${cat.name}` }));
+    h('input', { value: cat.name, maxlength: core.MAX_NAME, 'aria-label': tr.categoryName(cat.name), onchange: save((v) => core.renameCategory(state, cat.id, v), (c) => c.name) }),
+    cat.type === 'out' && h('input', { value: limitText(cat), inputmode: 'decimal', placeholder: tr.noLimit, 'aria-label': tr.categoryLimit(cat.name), onchange: save((v) => core.setLimit(state, cat.id, v), limitText) }),
+    !core.isFallback(cat) && button('', '×', remove, { 'aria-label': tr.deleteCategory(cat.name) }));
 }
 
 function categorySection(type, title) {
   const add = (e) => {
     e.preventDefault();
     try {
-      if (commit(core.addCategory(state, type, e.target.elements.name.value))) { render(); toast('Categoria aggiunta.'); }
+      if (commit(core.addCategory(state, type, e.target.elements.name.value))) { render(); toast(tr.categoryAdded); }
     } catch (err) {
       e.target.querySelector('.error').textContent = err.message;
     }
   };
   return [
     h('h2', {}, title),
-    type === 'out' && h('div', { class: 'cat-row cat-head', 'aria-hidden': 'true' }, h('span', {}, 'Nome'), h('span', {}, 'Limite al mese')),
+    type === 'out' && h('div', { class: 'cat-row cat-head', 'aria-hidden': 'true' }, h('span', {}, tr.nameHead), h('span', {}, tr.limitHead)),
     h('ul', {}, state.categories.filter((c) => c.type === type).map(categoryRow)),
     h('form', { class: 'add-cat', onsubmit: add, novalidate: true },
-      h('input', { name: 'name', maxlength: core.MAX_NAME, placeholder: 'Nuova categoria', 'aria-label': `Nuova categoria, ${title.toLowerCase()}`, autocomplete: 'off' }),
-      h('button', { class: 'secondary' }, 'Aggiungi'),
+      h('input', { name: 'name', maxlength: core.MAX_NAME, placeholder: tr.newCategory, 'aria-label': `${tr.newCategory}, ${title.toLowerCase()}`, autocomplete: 'off' }),
+      h('button', { class: 'secondary' }, tr.add),
       h('p', { class: 'error', role: 'alert' })),
   ];
 }
@@ -290,7 +298,7 @@ async function sendFile(name, type, text) {
 async function backup() {
   const date = core.today();
   if (!await sendFile(`spese-backup-${date}.json`, 'application/json', JSON.stringify({ ...state, lastBackup: date }))) return;
-  if (commit({ ...state, lastBackup: date })) { render(); toast('Backup creato.'); }
+  if (commit({ ...state, lastBackup: date })) { render(); toast(tr.backedUp); }
 }
 
 async function restore(e) {
@@ -301,41 +309,48 @@ async function restore(e) {
   try {
     next = core.parseState(await file.text());
   } catch {
-    toast('Il file non è un backup valido di $pe$e. I tuoi dati non sono cambiati.');
+    toast(`${tr.badBackup} ${tr.unchanged}`);
     return;
   }
-  const count = (n) => (n === 1 ? '1 voce' : `${n} voci`);
-  const now = state ? `Ora ci sono ${count(state.entries.length)}: verranno sostituite.` : 'I dati illeggibili verranno sostituiti.';
-  if (!confirm(`Ripristinare il backup con ${count(next.entries.length)}? ${now}`)) return;
+  if (!confirm(tr.confirmRestore(next.entries.length, state && state.entries.length))) return;
+  if (state) next = core.changeLanguage(next, lang); // resta la lingua scelta su questo telefono
   if (!commit(core.runRecurring(next, core.today()))) return;
   form = blankForm();
   show('month');
-  toast('Backup ripristinato.');
+  toast(tr.restored);
 }
 
 function restoreButton() {
   const input = h('input', { type: 'file', hidden: true, id: 'restore', onchange: restore });
-  return [input, button('secondary', 'Ripristina un backup', () => input.click())];
+  return [input, button('secondary', tr.restore, () => input.click())];
+}
+
+function changeLanguage(e) {
+  commit(core.changeLanguage(state, e.target.value));
+  render();
+  main.querySelector('[name=lang]:checked').focus();
 }
 
 function viewSettings() {
   return [
-    h('h1', { tabindex: -1 }, 'Impostazioni'),
-    h('h2', {}, 'I tuoi dati'),
+    h('h1', { tabindex: -1 }, tr.settings),
+    h('h2', {}, tr.yourData),
     h('div', { class: 'stack' },
-      h('p', { class: 'muted' }, 'Restano solo su questo telefono. Se lo perdi, li recuperi soltanto da un backup.'),
-      h('p', { id: 'last-backup' }, state.lastBackup ? `Ultimo backup: ${longDate(state.lastBackup)}` : 'Nessun backup finora'),
-      button('primary', 'Fai un backup', backup),
+      h('p', { class: 'muted' }, tr.dataHint),
+      h('p', { id: 'last-backup' }, state.lastBackup ? tr.lastBackup(longDate(state.lastBackup)) : tr.neverBackedUp),
+      button('primary', tr.backup, backup),
       restoreButton(),
-      button('secondary', 'Esporta per Excel', () => sendFile(`spese-${core.today()}.csv`, 'text/csv', core.toCsv(state)))),
-    h('h2', {}, 'Voci ricorrenti'),
+      button('secondary', tr.exportCsv, () => sendFile(`spese-${core.today()}.csv`, 'text/csv', core.toCsv(state)))),
+    h('h2', {}, tr.language),
+    h('fieldset', { class: 'type', 'aria-label': tr.language }, Object.entries(LANGS).map(([code, { name }]) => choice('lang', code, name, code === lang, changeLanguage))),
+    h('h2', {}, tr.recurring),
     state.recurring.length
       ? h('ul', { class: 'list' }, state.recurring.map((r) => h('li', {}, button('row',
-        [h('span', {}, catName(r.cat), h('small', {}, `${r.note ? `${r.note}, p` : 'P'}rossima il ${longDate(core.nextDate(r))}`), r.total && h('small', {}, sharedText(r))), signed(r)],
+        [h('span', {}, catName(r.cat), h('small', {}, tr.nextOn(r.note, longDate(core.nextDate(r)))), r.total && h('small', {}, sharedText(r))), signed(r)],
         () => edit('rule', r, core.nextDate(r))))))
-      : h('p', { class: 'muted' }, 'Per crearne una, attiva "Ripeti ogni mese" quando aggiungi una voce.'),
-    categorySection('out', 'Categorie di spesa'),
-    categorySection('in', 'Categorie di entrata'),
+      : h('p', { class: 'muted' }, tr.recurringHint),
+    categorySection('out', tr.expenseCategories),
+    categorySection('in', tr.incomeCategories),
   ].flat();
 }
 
@@ -344,37 +359,39 @@ function viewSettings() {
 function viewInstall() {
   return [h('div', { class: 'install' },
     h('img', { src: 'icon-180.png', alt: '' }),
-    h('h1', { tabindex: -1 }, 'Metti $pe$e nella schermata Home'),
-    h('ol', {},
-      h('li', {}, 'Tocca Condividi. In Safari può trovarsi nel menu con i tre puntini.'),
-      h('li', {}, 'Scegli "Aggiungi alla schermata Home". Se vedi l\'opzione per aprirla come app web, lasciala attiva.'),
-      h('li', {}, 'Apri $pe$e dalla nuova icona.')),
-    h('p', { class: 'muted' }, 'I dati restano sul tuo telefono: nessun account, niente viene inviato.'))];
+    h('h1', { tabindex: -1 }, tr.installTitle),
+    h('ol', {}, tr.installSteps.map((step) => h('li', {}, step))),
+    h('p', { class: 'muted' }, tr.installPrivacy))];
 }
 
 function viewBroken() {
-  return [h('h1', { tabindex: -1 }, 'Non riesco a leggere i dati salvati'),
+  return [h('h1', { tabindex: -1 }, tr.brokenTitle),
     h('div', { class: 'stack' },
-      h('p', {}, 'Non ho modificato nulla. Salva una copia dei dati così come sono, poi ripristina il tuo ultimo backup.'),
-      button('primary', 'Salva una copia', () => {
-        try { sendFile('spese-dati-illeggibili.txt', 'text/plain', localStorage.getItem(KEY)); } catch { toast('La memoria del browser è bloccata.'); }
+      h('p', {}, tr.brokenText),
+      button('primary', tr.saveCopy, () => {
+        try { sendFile('spese-dati-illeggibili.txt', 'text/plain', localStorage.getItem(KEY)); } catch { toast(tr.storageBlocked); }
       }),
       restoreButton())];
 }
 
 function render() {
   tabs.hidden = !state;
-  for (const b of tabs.children) b.dataset.view === view ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
+  tabs.setAttribute('aria-label', tr.sections);
+  for (const b of tabs.children) {
+    b.querySelector('span').textContent = tr[b.dataset.view];
+    b.dataset.view === view ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
+  }
   if (!state) return main.replaceChildren(...viewBroken());
   const due = form.mode === 'new' && core.backupDue(state, core.today()) && h('div', { class: 'notice' },
-    h('p', {}, state.lastBackup ? `L'ultimo backup è del ${longDate(state.lastBackup)}.` : 'Non hai ancora fatto un backup.'),
-    button('', 'Fai un backup ora', backup));
+    h('p', {}, state.lastBackup ? tr.dueLast(longDate(state.lastBackup)) : tr.dueNever),
+    button('', tr.backupNow, backup));
   const content = { add: viewAdd, month: viewMonth, settings: viewSettings }[view]();
   main.replaceChildren(...[due, ...content].flat().filter(Boolean));
 }
 
 function start() {
   navigator.serviceWorker?.register('sw.js');
+  setLang(pickLang(navigator.languages));
   // Su iPhone Safari e l'app nella Home hanno archivi separati: qui si installa soltanto, per non inserire dati nel posto sbagliato.
   if (navigator.standalone === false && navigator.maxTouchPoints > 0) {
     main.replaceChildren(...viewInstall());

@@ -1,13 +1,11 @@
 // Logica pura: ogni funzione riceve lo stato e ne restituisce uno nuovo. Importi in centesimi interi, date "AAAA-MM-GG".
 
+import { LANGS, lang, tr } from './i18n.js';
+
 export const MAX_CENTS = 999_999_999;
 export const MAX_NOTE = 100;
 export const MAX_NAME = 30;
 const FALLBACK = { out: 'altro-out', in: 'altro-in' };
-const DEFAULTS = {
-  out: ['Spesa', 'Casa', 'Trasporti', 'Ristoranti', 'Salute', 'Svago'],
-  in: ['Stipendio', 'Regali', 'Rimborsi'],
-};
 
 const pad = (n) => String(n).padStart(2, '0');
 const newId = () => crypto.randomUUID();
@@ -32,26 +30,23 @@ export const isDate = (s) =>
   typeof s === 'string' && /^\d{4}-\d\d-\d\d$/.test(s) && isMonth(monthOf(s)) &&
   dayOf(s) >= 1 && dateInMonth(monthOf(s), dayOf(s)) === s;
 
-/** "12,50", "12.50", "1.234,56" -> centesimi; null se non è un importo valido maggiore di zero. */
+/** "12,50", "12.50" e le migliaia della lingua in uso ("1.234,56" o "1,234.56") -> centesimi; null se non è un importo valido maggiore di zero. */
 export function parseCents(text) {
   const s = text.replace(/[\s€]/g, '');
-  const thousands = /^\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(s);
+  const thousands = (tr.decimal === ',' ? /^\d{1,3}(\.\d{3})+(,\d{1,2})?$/ : /^\d{1,3}(,\d{3})+(\.\d{1,2})?$/).test(s);
   if (!thousands && !/^\d+([.,]\d{1,2})?$/.test(s)) return null;
-  const [int, dec = ''] = (thousands ? s.replaceAll('.', '') : s).split(/[.,]/);
+  const [int, dec = ''] = (thousands ? s.replaceAll(tr.decimal === ',' ? '.' : ',', '') : s).split(/[.,]/);
   const cents = Number(int) * 100 + Number(dec.padEnd(2, '0'));
   return cents > 0 && cents <= MAX_CENTS ? cents : null;
 }
 
-const euro = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR', useGrouping: 'always' });
-export const formatCents = (cents) => euro.format(cents / 100);
-export const plainCents = (cents) => (cents / 100).toFixed(2).replace('.', ',');
+export const formatCents = (cents) => new Intl.NumberFormat(tr.locale, { style: 'currency', currency: 'EUR', useGrouping: 'always' }).format(cents / 100);
+export const plainCents = (cents, decimal = tr.decimal) => (cents / 100).toFixed(2).replace('.', decimal);
 
 export function newState(date) {
-  const make = (type) => [
-    ...DEFAULTS[type].map((name) => ({ id: newId(), name, type, limit: null })),
-    { id: FALLBACK[type], name: 'Altro', type, limit: null },
-  ];
-  return { version: 1, since: date, lastBackup: null, categories: [...make('out'), ...make('in')], entries: [], recurring: [] };
+  // L'ultima categoria di ogni tipo è "Altro", che non si può eliminare.
+  const make = (type) => tr.defaults[type].map((name, i, all) => ({ id: i === all.length - 1 ? FALLBACK[type] : newId(), name, type, limit: null }));
+  return { version: 1, lang, since: date, lastBackup: null, categories: [...make('out'), ...make('in')], entries: [], recurring: [] };
 }
 
 /** La propria parte di una spesa in comune; il centesimo dispari si arrotonda per eccesso. */
@@ -108,10 +103,10 @@ export const deleteRule = (state, id) => ({ ...state, recurring: state.recurring
 /** Nome ripulito; lancia un errore leggibile se è vuoto, troppo lungo o già usato. */
 function checkName(state, type, name, id) {
   const clean = name.trim();
-  if (!clean) throw new Error('Scrivi un nome per la categoria.');
-  if (clean.length > MAX_NAME) throw new Error(`Il nome può avere al massimo ${MAX_NAME} caratteri.`);
+  if (!clean) throw new Error(tr.emptyName);
+  if (clean.length > MAX_NAME) throw new Error(tr.longName(MAX_NAME));
   if (state.categories.some((c) => c.type === type && c.id !== id && c.name.toLowerCase() === clean.toLowerCase())) {
-    throw new Error(`"${clean}" esiste già.`);
+    throw new Error(tr.nameTaken(clean));
   }
   return clean;
 }
@@ -131,7 +126,7 @@ export function renameCategory(state, id, name) {
 
 export function setLimit(state, id, text) {
   const limit = text.trim() ? parseCents(text) : null;
-  if (text.trim() && limit === null) throw new Error('Limite non valido: scrivi un importo come 200 o 200,50.');
+  if (text.trim() && limit === null) throw new Error(tr.badLimit);
   return patchCategory(state, id, { limit });
 }
 
@@ -145,6 +140,19 @@ export function deleteCategory(state, id) {
     entries: state.entries.map(move),
     recurring: state.recurring.map(move),
   };
+}
+
+/**
+ * Traduce le categorie iniziali mai rinominate; le altre restano come sono.
+ * shortcut: le riconosce dal nome, quindi una categoria creata a mano con un nome iniziale viene tradotta; se dà fastidio, salvare una chiave.
+ */
+export function changeLanguage(state, next) {
+  const categories = state.categories.map((cat) => {
+    const name = LANGS[next].defaults[cat.type][LANGS[state.lang].defaults[cat.type].indexOf(cat.name)];
+    const taken = state.categories.some((c) => c.id !== cat.id && c.type === cat.type && c.name.toLowerCase() === name?.toLowerCase());
+    return name && !taken ? { ...cat, name } : cat;
+  });
+  return { ...state, lang: next, categories };
 }
 
 // --- Riepilogo --------------------------------------------------------------
@@ -180,10 +188,12 @@ export function backupDue(state, date) {
 
 /** Controlla ogni campo e ricostruisce lo stato: vale per i dati salvati e per i file di backup. */
 export function parseState(text) {
-  const check = (ok) => { if (!ok) throw new Error('Il file non è un backup valido di $pe$e.'); };
+  const check = (ok) => { if (!ok) throw new Error(tr.badBackup); };
   let raw;
   try { raw = JSON.parse(text); } catch { check(false); }
   check(raw?.version === 1 && isDate(raw.since) && (raw.lastBackup === null || isDate(raw.lastBackup)));
+  const { lang: saved = 'it' } = raw; // i dati salvati prima della scelta della lingua sono in italiano
+  check(typeof saved === 'string' && Object.hasOwn(LANGS, saved));
   check([raw.categories, raw.entries, raw.recurring].every(Array.isArray));
 
   const isCents = (n) => Number.isInteger(n) && n > 0 && n <= MAX_CENTS;
@@ -211,7 +221,7 @@ export function parseState(text) {
     check(Number.isInteger(r.day) && r.day >= 1 && r.day <= 31 && isMonth(r.next));
     return { ...common(r), day: r.day, next: r.next };
   });
-  return { version: 1, since: raw.since, lastBackup: raw.lastBackup, categories, entries, recurring };
+  return { version: 1, lang: saved, since: raw.since, lastBackup: raw.lastBackup, categories, entries, recurring };
 }
 
 /** CSV per Excel italiano: BOM, punto e virgola, virgola decimale; le spese sono negative, così la somma è il saldo. */
@@ -219,14 +229,14 @@ export function toCsv(state) {
   const names = new Map(state.categories.map((c) => [c.id, c.name]));
   // L'apostrofo impedisce a Excel di eseguire come formula un testo che inizia con = + - @
   const cell = (s) => `"${(/^[=+\-@\t]/.test(s) ? `'${s}` : s).replaceAll('"', '""')}"`;
-  const amount = (e, cents) => (e.type === 'out' ? '-' : '') + plainCents(cents);
+  const amount = (e, cents) => (e.type === 'out' ? '-' : '') + plainCents(cents, ',');
   const rows = [...state.entries].sort((a, b) => a.date.localeCompare(b.date)).map((e) => [
     e.date.split('-').reverse().join('/'),
-    e.type === 'out' ? 'Spesa' : 'Entrata',
+    e.type === 'out' ? tr.expense : tr.income,
     cell(names.get(e.cat)),
     amount(e, e.cents),
     cell(e.note),
     e.total ? amount(e, e.total) : '',
   ]);
-  return '\uFEFF' + [['Data', 'Tipo', 'Categoria', 'Importo', 'Nota', 'Totale in comune'], ...rows].map((r) => r.join(';') + '\r\n').join('');
+  return '\uFEFF' + [tr.csv, ...rows].map((r) => r.join(';') + '\r\n').join('');
 }

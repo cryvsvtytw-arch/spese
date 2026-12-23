@@ -1,6 +1,6 @@
 # <span>$</span>pe<span>$</span>e
 
-A small personal expense tracker for the phone, in Italian. It is a web app you add to the Home Screen: no account, no server, and it works offline.
+A small personal expense tracker for the phone, in Italian, English and Spanish. It is a web app you add to the Home Screen: no account, no server, and it works offline.
 
 **Open the app:** https://cryvsvtytw-arch.github.io/spese/
 
@@ -9,8 +9,9 @@ A small personal expense tracker for the phone, in Italian. It is a web app you 
 - Records expenses and income with an amount, a category, a date and an optional note.
 - Shows each month's balance, spending by category, and how spending compares with the month before.
 - Repeats monthly items such as rent or salary automatically.
-- Handles shared expenses: enter the full amount, mark it "In comune", and only your half counts.
+- Handles shared expenses: enter the full amount, mark it "Shared", and only your half counts.
 - Lets you edit categories and set an optional monthly limit for each expense category.
+- Starts in the phone's language when it is one of the three, and lets you change it in the settings.
 - Backs up and restores all data as a file, and exports a CSV for Excel (Italian format).
 
 ## Privacy
@@ -30,6 +31,7 @@ Plain HTML, CSS and JavaScript, with no dependencies and no build step.
 | File | Purpose |
 | --- | --- |
 | `core.js` | Logic: amounts, recurring items, monthly summary, backup, CSV |
+| `i18n.js` | Texts and formats for each language |
 | `app.js` | User interface and storage |
 | `sw.js` | Offline support; update `VERSION` when any app file changes |
 

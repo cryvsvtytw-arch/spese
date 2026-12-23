@@ -24,8 +24,8 @@ function serve() {
 }
 
 /** Un iPhone con l'app aperta dalla schermata Home, al 23 dicembre 2026. */
-async function phone({ standalone = true } = {}) {
-  const ctx = await browser.newContext({ ...devices['iPhone 15'], locale: 'it-IT', timezoneId: 'Europe/Rome' });
+async function phone({ standalone = true, locale = 'it-IT' } = {}) {
+  const ctx = await browser.newContext({ ...devices['iPhone 15'], locale, timezoneId: 'Europe/Rome' });
   await ctx.clock.setFixedTime(new Date('2026-12-23T10:00:00+01:00'));
   await ctx.addInitScript((v) => Object.defineProperty(navigator, 'standalone', { value: v }), standalone);
   return ctx;
@@ -241,6 +241,50 @@ test('backup annullato dal foglio di condivisione: non conta come fatto', async 
   await page.getByText('Ultimo backup: 23 dicembre 2026').waitFor();
 });
 
+test('lingua: si sceglie nelle impostazioni, resta dopo la riapertura e i dati non cambiano', async () => {
+  await add('1.234,50', 'Casa', { date: '2026-12-20' });
+  await tab('Impostazioni');
+  await page.locator('[name=lang][value=en]').check({ force: true });
+  assert.equal(await text('h1'), 'Settings');
+  assert.equal(await page.getByLabel('Name of the Home category').inputValue(), 'Home');
+  await page.reload();
+  assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+  await tab('Month');
+  assert.equal(await text('h1'), 'December 2026');
+  assert.equal(await text('#spent'), '€1,234.50');
+  assert.match(await text('.list'), /Home/);
+  await page.locator('.list .row').tap();
+  assert.equal(await page.getByLabel('Amount').inputValue(), '1234.50');
+  await page.getByRole('button', { name: 'Save changes' }).tap();
+  assert.deepEqual((await saved()).entries.map((e) => e.cents), [123450]);
+
+  await tab('Settings');
+  await page.locator('[name=lang][value=es]').check({ force: true });
+  await tab('Mes');
+  assert.equal(await text('h1'), 'diciembre de 2026');
+  assert.equal(await text('#spent'), '1.234,50 €');
+  assert.deepEqual(errors, []);
+});
+
+test('lingua del telefono al primo avvio; un backup in italiano si ripristina in inglese', async () => {
+  await add('8', 'Svago');
+  const { lang, ...old } = await saved(); // come i backup fatti prima della scelta della lingua
+  const other = await phone({ locale: 'en-US' });
+  const p = await open(other);
+  assert.equal(await text('h1', p), 'Add');
+  await tab('Settings', p);
+  await p.locator('#restore').setInputFiles(file('b.json', JSON.stringify(old)));
+  await p.locator('#balance').waitFor();
+  assert.match(await text('.bars', p), /Leisure\s+€8.00/);
+  await other.close();
+  const french = await phone({ locale: 'fr-FR' });
+  assert.equal(await text('h1', await open(french)), 'Aggiungi');
+  await french.close();
+  const safari = await phone({ standalone: false, locale: 'es-ES' });
+  assert.match(await text('main', await open(safari)), /Añadir a pantalla de inicio/);
+  await safari.close();
+});
+
 test('esportazione per Excel', async () => {
   await add('3,20', 'Trasporti', { note: 'Bus' });
   await tab('Impostazioni');
@@ -258,7 +302,7 @@ test('due telefoni: archivi separati; in rete passano solo i file dell\'app', as
   await page.reload();
   assert.deepEqual((await saved()).entries.map((e) => e.cents), [7700]);
   await other.close();
-  const allowed = /^GET \/(index\.html|style\.css|app\.js|core\.js|sw\.js|manifest\.webmanifest|icon-\d+\.png)?$/;
+  const allowed = /^GET \/(index\.html|style\.css|app\.js|core\.js|i18n\.js|sw\.js|manifest\.webmanifest|icon-\d+\.png)?$/;
   assert.deepEqual(requests.filter((r) => !allowed.test(r)), []);
   // La CSP blocca qualsiasi invio, anche se il codice provasse a farlo.
   assert.equal(await page.evaluate((u) => fetch(u).then(() => 'inviato', () => 'bloccato'), url), 'bloccato');
