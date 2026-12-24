@@ -12,13 +12,14 @@ A small personal expense tracker for the phone, in Italian, English and Spanish.
 - Moves between sections with a sideways swipe or the bottom bar.
 - Repeats monthly items such as rent or salary automatically.
 - Handles shared expenses: enter the full amount, mark it "Shared", and only your half counts.
+- Sends a shared expense to another phone as a chat message, which the other person pastes into their app.
 - Gives each category a coloured icon you can change. You can also edit categories and set an optional monthly limit for each expense category.
 - Starts in the phone's language when it is one of the three, and lets you change it in the settings.
 - Backs up and restores all data as a file, and exports a CSV for Excel (Italian format).
 
 ## Privacy
 
-Data is stored only on the device, and the app never sends it anywhere. Each phone has its own separate data. Nothing can be recovered without a backup, so the app shows a reminder when the last one is more than 30 days old.
+Data is stored only on the device, and nothing leaves it unless you choose to send a shared expense or save a file. Each phone has its own separate data. Nothing can be recovered without a backup, so the app shows a reminder when the last one is more than 30 days old.
 
 ## Install on iPhone
 

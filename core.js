@@ -65,8 +65,9 @@ export const isFallback = (cat) => cat.id === FALLBACK[cat.type];
 // --- Voci -------------------------------------------------------------------
 // `cents` è sempre quanto conta per te; `total` è l'importo intero di una spesa in comune, altrimenti null.
 
+/** Una spesa ricevuta tiene l'`id` di chi l'ha inviata, così non si può inserire due volte. */
 export function addEntry(state, entry, repeat, date) {
-  const next = { ...state, entries: [...state.entries, { ...entry, id: newId() }] };
+  const next = { ...state, entries: [...state.entries, { ...entry, id: entry.id ?? newId() }] };
   if (!repeat) return next;
   const { type, cents, total, cat, note } = entry;
   const rule = { id: newId(), type, cents, total, cat, note, day: dayOf(entry.date), next: addMonths(monthOf(entry.date), 1) };
@@ -75,6 +76,29 @@ export function addEntry(state, entry, repeat, date) {
 
 export const updateEntry = (state, entry) => ({ ...state, entries: state.entries.map((e) => (e.id === entry.id ? entry : e)) });
 export const deleteEntry = (state, id) => ({ ...state, entries: state.entries.filter((e) => e.id !== id) });
+
+// --- Spese in comune da un telefono all'altro --------------------------------
+// Il codice viaggia dentro un messaggio: base64, senza caratteri che le app di chat usano per il grassetto o il corsivo.
+
+export function encodeShared(state, { id, total, cat, date, note }, repeat) {
+  const data = { id, total, cat: state.categories.find((c) => c.id === cat).name, date, note, repeat };
+  return `#spese1:${btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(data))))}`;
+}
+
+/** Le spese valide trovate in un testo qualsiasi. La categoria è quella con lo stesso nome, anche in un'altra lingua, altrimenti null. */
+export function decodeShared(state, text) {
+  const own = (name) => state.categories.find((c) => c.type === 'out' && c.name.toLowerCase() === name?.toLowerCase())?.id;
+  return [...text.matchAll(/#spese1:([A-Za-z0-9+/]+=*)/g)].flatMap(([, code]) => {
+    let x;
+    try { x = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(code), (c) => c.charCodeAt(0)))); } catch { return []; }
+    const ok = typeof x?.id === 'string' && /^[\w-]{1,64}$/.test(x.id) && Number.isInteger(x.total) && x.total > 0 && x.total <= MAX_CENTS
+      && typeof x.cat === 'string' && isDate(x.date) && typeof x.note === 'string' && x.note.length <= MAX_NOTE && typeof x.repeat === 'boolean';
+    if (!ok) return [];
+    const same = Object.values(LANGS).map((l) => tr.defaults.out[l.defaults.out.indexOf(x.cat)]);
+    const cat = [x.cat, ...same].map(own).find(Boolean) ?? null;
+    return [{ id: x.id, total: x.total, cat, date: x.date, note: x.note, repeat: x.repeat }];
+  });
+}
 
 // --- Voci ricorrenti --------------------------------------------------------
 

@@ -128,7 +128,7 @@ test('in comune: si scrive il totale, conta la metà; si può togliere dopo', as
   await page.locator('.cats').getByRole('radio', { name: 'Casa' }).check({ force: true });
   await page.getByLabel('Ripeti ogni mese').check();
   await page.getByRole('button', { name: 'Salva' }).tap();
-  assert.equal(await text('#toast'), 'Spesa salvata: 25,00 € (la tua parte), Casa.');
+  assert.equal(await text('#toast'), 'Spesa salvata: 25,00 € (la tua parte), Casa.\nInvia');
   assert.ok(!await page.getByLabel('In comune').isChecked());
   await tab('Impostazioni');
   assert.match(await text('.list'), /In comune, totale 50,00 €[\s\S]*25,00 €/);
@@ -350,6 +350,52 @@ test('scorrimento animato: le due sezioni si muovono affiancate e all\'arrivo nu
   assert.equal(await p.locator('h1').innerText(), 'Impostazioni');
   assert.deepEqual(errors, []);
   await moving.close();
+});
+
+test('spesa in comune: si invia da un telefono e si incolla sull\'altro, una volta sola', async () => {
+  await page.evaluate(() => { navigator.share = async ({ text }) => { window.sent = text; }; });
+  await tab('Aggiungi');
+  await page.getByLabel('Importo').fill('48,60');
+  await page.getByLabel('In comune').check();
+  await page.locator('.cats').getByRole('radio', { name: 'Ristoranti', exact: true }).check({ force: true });
+  await page.getByLabel('Nota').fill('Pizza');
+  await page.getByRole('button', { name: 'Salva' }).tap();
+  await page.getByRole('button', { name: 'Invia' }).tap();
+  const message = await page.evaluate(() => window.sent);
+  assert.match(message.replaceAll('\u00a0', ' '), /^Spesa in comune: 48,60 € \(Pizza\), 23 dicembre 2026. La tua parte è 24,30 €\.[\s\S]*#spese1:/);
+  // Una spesa solo propria non si può inviare; quella in comune anche in seguito, dalla modifica.
+  await add('5', 'Svago');
+  assert.equal(await page.getByRole('button', { name: 'Invia' }).count(), 0);
+  await tab('Mese');
+  await page.locator('.list .row', { hasText: 'Pizza' }).tap();
+  await page.getByRole('button', { name: "Invia all'altro telefono" }).tap();
+  assert.equal(await page.evaluate(() => window.sent), message);
+
+  const other = await phone({ locale: 'en-GB' });
+  const p = await open(other);
+  const clip = (text) => p.evaluate((t) => { navigator.clipboard.readText = async () => { if (t === null) throw new DOMException('', 'NotAllowedError'); return t; }; }, text);
+  const paste = () => p.getByRole('button', { name: 'Paste expense' }).tap();
+  await clip('ciao');
+  await paste();
+  assert.match(await text('#paste-error', p), /No expense found/);
+  await clip(message);
+  await paste();
+  assert.equal(await p.getByLabel('Amount').inputValue(), '48.60');
+  assert.equal(await p.locator('[name=paste]').count(), 0);
+  assert.ok(await p.locator('.cats').getByRole('radio', { name: 'Restaurants', exact: true }).isChecked());
+  assert.equal((await saved(p))?.entries.length ?? 0, 0);
+  await p.getByRole('button', { name: 'Save' }).tap();
+  assert.equal(await p.getByRole('button', { name: 'Send' }).count(), 0);
+  const [mine, theirs] = [(await saved()).entries[0], (await saved(p)).entries[0]];
+  assert.deepEqual({ ...theirs, cat: 0 }, { ...mine, cat: 0 });
+  // Appunti negati: si incolla a mano, e la stessa spesa non entra due volte.
+  await clip(null);
+  await paste();
+  await p.locator('[name=paste]').fill(message);
+  assert.match(await text('#paste-error', p), /already have/);
+  assert.deepEqual(errors, []);
+  assert.ok(requests.every((r) => r.startsWith('GET ')));
+  await other.close();
 });
 
 test('schermo stretto: importi e nomi lunghi non allargano la pagina', async () => {

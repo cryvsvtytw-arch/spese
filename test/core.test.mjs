@@ -221,3 +221,28 @@ test('andamento: mesi, somma dei saldi e media dei soli mesi completi', () => {
 test('andamento: passo degli assi tondo, al più quattro tacche', () => {
   assert.deepEqual([100, 400, 401, 185000, 999999999].map(c.axisStep), [50, 100, 200, 50000, 500000000]);
 });
+
+test('spesa in comune inviata: andata e ritorno, categoria in un\'altra lingua, testi non validi', () => {
+  let s = c.newState('2026-12-01');
+  const spesa = s.categories.find((x) => x.name === 'Spesa').id;
+  s = c.addEntry(s, entry({ total: 1001, cents: 501, cat: spesa, note: 'Caffè *2* _e_ 🍕 #spese1:' }), false, '2026-12-23');
+  const code = c.encodeShared(s, s.entries[0], true);
+  assert.doesNotMatch(code, /[*_~`\s]/);
+  const want = { id: s.entries[0].id, total: 1001, cat: spesa, date: '2026-12-10', note: 'Caffè *2* _e_ 🍕 #spese1:', repeat: true };
+  assert.deepEqual(c.decodeShared(s, `[23/12] Io: ciao\n${code}\ngrazie ${code}`), [want, want]);
+
+  useLang('en');
+  const other = c.newState('2026-12-01');
+  assert.equal(c.decodeShared(other, code)[0].cat, other.categories.find((x) => x.name === 'Groceries').id);
+  const without = { ...other, categories: other.categories.filter((x) => x.name !== 'Groceries') };
+  assert.equal(c.decodeShared(without, code)[0].cat, null);
+
+  const make = (over) => `#spese1:${Buffer.from(JSON.stringify({ ...want, note: '', ...over })).toString('base64')}`;
+  assert.equal(c.decodeShared(s, make({})).length, 1);
+  for (const over of [{ total: 0 }, { total: 1.5 }, { total: '5' }, { total: 1e12 }, { date: '2026-02-30' }, { note: 'x'.repeat(101) }, { note: null }, { cat: 3 }, { id: '' }, { id: '<b>' }, { repeat: 1 }]) {
+    assert.deepEqual(c.decodeShared(s, make(over)), [], JSON.stringify(over));
+  }
+  for (const text of ['', 'ciao', '#spese1:', '#spese1:abc', '#spese1:bnVsbA==']) assert.deepEqual(c.decodeShared(s, text), [], text);
+  // L'id di chi invia resta, quindi la seconda volta si riconosce.
+  assert.equal(c.addEntry(s, { ...entry(), id: 'abc' }, false, '2026-12-23').entries[1].id, 'abc');
+});

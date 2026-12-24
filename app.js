@@ -13,6 +13,7 @@ let day = core.today();
 let month = core.monthOf(day);
 let period = 6;
 let picked = null; // mese scelto nel grafico; null: quello in corso
+let pasting = null; // campo per incollare a mano una spesa ricevuta: null se chiuso, altrimenti il messaggio d'errore
 let form = blankForm();
 
 // --- Strumenti ---------------------------------------------------------------
@@ -55,10 +56,11 @@ const longDate = (date) => toDate(date).toLocaleDateString(tr.locale, { day: 'nu
 const monthName = (m) => toDate(`${m}-01`).toLocaleDateString(tr.locale, { month: 'long', year: 'numeric' });
 
 let toastTimer;
-function toast(text, mark) {
+/** `action` è un pulsante: resta più a lungo, per dare il tempo di toccarlo. */
+function toast(text, mark, action) {
   clearTimeout(toastTimer);
-  toastEl.replaceChildren(...(mark ? [mark] : []), h('span', {}, text));
-  toastTimer = setTimeout(() => { toastEl.textContent = ''; }, 4000);
+  toastEl.replaceChildren(...(mark ? [mark] : []), h('span', {}, text), ...(action ? [action] : []));
+  toastTimer = setTimeout(() => { toastEl.textContent = ''; }, action ? 10000 : 4000);
 }
 
 function setLang(code) {
@@ -97,6 +99,7 @@ function show(next, enter) {
   const order = [...tabs.children].map((b) => b.dataset.view);
   const step = order.indexOf(next) - order.indexOf(view);
   view = next;
+  pasting = null;
   render(enter ?? (step > 0 ? 'forward' : step < 0 ? 'back' : 'rise'));
   window.scrollTo(0, 0);
   main.querySelector('h1').focus();
@@ -141,6 +144,7 @@ function submitForm(event) {
   const entry = { id, type, cents, total, cat, date, note: form.note.trim() };
   const next = mode === 'new' ? core.addEntry(state, entry, repeat, core.today())
     : mode === 'entry' ? core.updateEntry(state, entry) : core.updateRule(state, entry);
+  const before = state.entries.length;
   if (!commit(next)) return;
 
   if (mode !== 'rule') month = core.monthOf(date);
@@ -150,12 +154,51 @@ function submitForm(event) {
     if (row?.cat.limit && row.cents > row.cat.limit) message += ` ${tr.overBy(core.formatCents(row.cents - row.cat.limit))}`;
   }
   closeForm();
-  toast(message, badge(catOf(cat).icon));
+  // Una spesa appena ricevuta non va rimandata indietro.
+  const sent = mode === 'new' && total && !id && next.entries[before];
+  toast(message, badge(catOf(cat).icon), sent && button('', [icon('send'), tr.send], () => sendShared(sent, repeat)));
   if (mode === 'new') {
     const save = main.querySelector('.save');
     save.classList.add('done');
     setTimeout(() => save.classList.remove('done'), 1200);
   }
+}
+
+async function sendShared(entry, repeat) {
+  const text = tr.message(core.formatCents(entry.total), core.formatCents(entry.cents), entry.note, longDate(entry.date), core.encodeShared(state, entry, repeat));
+  try {
+    if (navigator.share) return await navigator.share({ text });
+  } catch (e) {
+    if (e.name === 'AbortError') return; // ha chiuso il menu Condividi
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(tr.copied);
+  } catch { toast(tr.notCopied); }
+}
+
+/** Compila il modulo con la prima spesa non ancora inserita; restituisce l'errore se non ce ne sono. */
+function receive(text) {
+  const found = core.decodeShared(state, text);
+  const fresh = found.find((x) => !state.entries.some((e) => e.id === x.id));
+  if (!fresh) return found.length ? tr.alreadyHere : tr.noShared;
+  const { total, ...rest } = fresh;
+  form = { ...blankForm(), ...rest, amount: core.plainCents(total), shared: true };
+  pasting = null;
+  render();
+  main.querySelector('h1').focus();
+  toast(tr.received);
+  return '';
+}
+
+async function pasteShared() {
+  // Se il telefono non lascia leggere gli appunti si incolla a mano.
+  const text = await navigator.clipboard?.readText().catch(() => null);
+  const error = text ? receive(text) : '';
+  if (text && !error) return;
+  pasting = error;
+  render();
+  main.querySelector('[name=paste]').focus();
 }
 
 function removeItem() {
@@ -196,8 +239,13 @@ function viewAdd() {
     .map((c) => choice('cat', c.id, [badge(c.icon), h('span', {}, c.name)], form.cat === c.id, () => { form.cat = c.id; })));
   fillCats();
 
+  const sendable = mode === 'entry' && state.entries.find((e) => e.id === form.id && e.total);
+  const pasteError = h('p', { class: 'error', id: 'paste-error', role: 'alert' }, pasting);
   return [
-    h('h1', { tabindex: -1 }, title),
+    h('div', { class: 'title' }, h('h1', { tabindex: -1 }, title), mode === 'new' && button('', [icon('clipboard-paste'), tr.paste], pasteShared)),
+    mode === 'new' && pasting !== null && h('div', { class: 'card paste' },
+      h('label', { class: 'field' }, h('span', {}, tr.pasteLabel), h('input', { name: 'paste', autocomplete: 'off', 'aria-describedby': 'paste-error', oninput: (e) => { pasteError.textContent = e.target.value && receive(e.target.value); } })),
+      pasteError),
     h('form', { onsubmit: submitForm, novalidate: true },
       h('fieldset', { class: 'type', 'aria-label': tr.type }, choice('type', 'out', tr.expense, form.type === 'out', setType), choice('type', 'in', tr.income, form.type === 'in', setType)),
       h('div', { class: 'card' },
@@ -214,6 +262,7 @@ function viewAdd() {
       mode === 'new' && h('label', { class: 'card toggle' }, icon('repeat'), h('span', {}, tr.repeat), h('input', { type: 'checkbox', class: 'switch', name: 'repeat', checked: form.repeat, onchange: (e) => { form.repeat = e.target.checked; } })),
       h('button', { class: 'primary save' }, h('span', {}, mode === 'new' ? tr.save : tr.saveChanges), icon('check')),
       mode !== 'new' && h('div', { class: 'stack' },
+        sendable && button('secondary', [icon('send'), tr.sendShared], () => sendShared(sendable, false)),
         button('secondary', tr.cancel, closeForm),
         button('danger', [icon('trash-2'), mode === 'entry' ? tr.deleteEntry : tr.stopRule], removeItem)),
     ),
