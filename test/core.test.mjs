@@ -201,3 +201,23 @@ test('icone: i dati salvati prima le ricevono dal nome, le altre categorie una g
   s = c.setIcon(s, s.categories[0].id, 'car');
   assert.deepEqual(c.parseState(JSON.stringify(s)), s);
 });
+
+test('andamento: mesi, somma dei saldi e media dei soli mesi completi', () => {
+  let s = c.newState('2026-10-01');
+  assert.deepEqual(c.trend(s, 6, '2026-12-23'), { months: [{ month: '2026-12', income: 0, spent: 0, balance: 0, saved: 0 }], average: null, byCategory: [] });
+  for (const e of [
+    entry({ type: 'in', cat: 'altro-in', cents: 5000, date: '2026-10-02' }), entry({ cents: 2000, date: '2026-10-31' }),
+    entry({ cents: 1001, date: '2026-12-01' }), entry({ cents: 700, date: '2027-01-01' }),
+  ]) s = c.addEntry(s, e, false, '2026-12-23');
+  const t = c.trend(s, 6, '2026-12-23');
+  assert.deepEqual(t.months.map((m) => [m.month, m.income, m.spent, m.balance, m.saved]),
+    [['2026-10', 5000, 2000, 3000, 3000], ['2026-11', 0, 0, 0, 3000], ['2026-12', 0, 1001, -1001, 1999]]);
+  assert.equal(t.average, 1500);
+  assert.deepEqual(t.byCategory.map((r) => r.cents), [3001]);
+  // Con un periodo più corto dei dati si parte dal primo mese del periodo, da zero.
+  assert.deepEqual(c.trend(s, 2, '2026-12-23').months.map((m) => m.saved), [0, -1001]);
+});
+
+test('andamento: passo degli assi tondo, al più quattro tacche', () => {
+  assert.deepEqual([100, 400, 401, 185000, 999999999].map(c.axisStep), [50, 100, 200, 50000, 500000000]);
+});

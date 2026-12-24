@@ -12,7 +12,7 @@ const it = {
     out: ['Spesa', 'Casa', 'Trasporti', 'Ristoranti', 'Salute', 'Svago', 'Altro'],
     in: ['Stipendio', 'Regali', 'Rimborsi', 'Altro'],
   },
-  sections: 'Sezioni', add: 'Aggiungi', month: 'Mese', settings: 'Impostazioni',
+  sections: 'Sezioni', add: 'Aggiungi', month: 'Mese', overview: 'Andamento', settings: 'Impostazioni',
 
   editEntry: 'Modifica voce', editRule: 'Voce ricorrente',
   type: 'Tipo', expense: 'Spesa', income: 'Entrata', amount: 'Importo', category: 'Categoria',
@@ -39,6 +39,13 @@ const it = {
   usedIncome: (percent) => `Hai speso il ${percent}% delle entrate`,
   limitOver: (limit, over) => `Limite di ${limit} superato di ${over}`,
   limitLeft: (limit, left) => `Limite ${limit}, restano ${left}`,
+
+  period: 'Periodo', lastMonths: (n) => `${n} mesi`,
+  averageLeft: 'In media ti restano al mese', averageShort: 'In media ti mancano al mese', averageNote: 'Media dei mesi completi, senza quello in corso',
+  noAverage: 'La media arriva alla fine del primo mese',
+  inOut: 'Entrate e uscite', monthBalance: 'Saldo', openMonth: 'Apri il mese',
+  savedTitle: 'Quanto hai messo da parte', savedSince: (month) => `Somma dei saldi da ${month}`,
+  whereTitle: 'Dove vanno i soldi', noTrend: 'Aggiungi la prima voce: qui vedrai come cambiano entrate e uscite.',
 
   yourData: 'I tuoi dati', dataHint: 'Restano solo su questo telefono. Se lo perdi, li recuperi soltanto da un backup.',
   lastBackup: (date) => `Ultimo backup: ${date}`, neverBackedUp: 'Nessun backup finora',
@@ -84,7 +91,7 @@ const en = {
     out: ['Groceries', 'Home', 'Transport', 'Restaurants', 'Health', 'Leisure', 'Other'],
     in: ['Salary', 'Gifts', 'Refunds', 'Other'],
   },
-  sections: 'Sections', add: 'Add', month: 'Month', settings: 'Settings',
+  sections: 'Sections', add: 'Add', month: 'Month', overview: 'Trends', settings: 'Settings',
 
   editEntry: 'Edit entry', editRule: 'Recurring entry',
   type: 'Type', expense: 'Expense', income: 'Income', amount: 'Amount', category: 'Category',
@@ -110,6 +117,13 @@ const en = {
   usedIncome: (percent) => `You spent ${percent}% of your income`,
   limitOver: (limit, over) => `Over the ${limit} limit by ${over}`,
   limitLeft: (limit, left) => `Limit ${limit}, ${left} left`,
+
+  period: 'Period', lastMonths: (n) => `${n} months`,
+  averageLeft: 'Left over per month, on average', averageShort: 'Short per month, on average', averageNote: 'Average of full months, without the current one',
+  noAverage: 'The average appears after your first full month',
+  inOut: 'Income and expenses', monthBalance: 'Balance', openMonth: 'Open month',
+  savedTitle: 'How much you put aside', savedSince: (month) => `Sum of the balances since ${month}`,
+  whereTitle: 'Where the money goes', noTrend: 'Add your first entry: here you will see how income and expenses change.',
 
   yourData: 'Your data', dataHint: 'It stays on this phone only. If you lose the phone, a backup is the only way to get it back.',
   lastBackup: (date) => `Last backup: ${date}`, neverBackedUp: 'No backup yet',
@@ -155,7 +169,7 @@ const es = {
     out: ['Compra', 'Casa', 'Transporte', 'Restaurantes', 'Salud', 'Ocio', 'Otros'],
     in: ['Nómina', 'Regalos', 'Reembolsos', 'Otros'],
   },
-  sections: 'Secciones', add: 'Añadir', month: 'Mes', settings: 'Ajustes',
+  sections: 'Secciones', add: 'Añadir', month: 'Mes', overview: 'Evolución', settings: 'Ajustes',
 
   editEntry: 'Editar movimiento', editRule: 'Movimiento periódico',
   type: 'Tipo', expense: 'Gasto', income: 'Ingreso', amount: 'Importe', category: 'Categoría',
@@ -181,6 +195,13 @@ const es = {
   usedIncome: (percent) => `Has gastado el ${percent}% de tus ingresos`,
   limitOver: (limit, over) => `Límite de ${limit} superado en ${over}`,
   limitLeft: (limit, left) => `Límite ${limit}, quedan ${left}`,
+
+  period: 'Periodo', lastMonths: (n) => `${n} meses`,
+  averageLeft: 'De media te quedan al mes', averageShort: 'De media te faltan al mes', averageNote: 'Media de los meses completos, sin el actual',
+  noAverage: 'La media aparece al terminar el primer mes',
+  inOut: 'Ingresos y gastos', monthBalance: 'Saldo', openMonth: 'Abrir el mes',
+  savedTitle: 'Cuánto has ahorrado', savedSince: (month) => `Suma de los saldos desde ${month}`,
+  whereTitle: 'En qué se va el dinero', noTrend: 'Añade el primer movimiento: aquí verás cómo cambian ingresos y gastos.',
 
   yourData: 'Tus datos', dataHint: 'Se quedan solo en este teléfono. Si lo pierdes, solo podrás recuperarlos con una copia de seguridad.',
   lastBackup: (date) => `Última copia: ${date}`, neverBackedUp: 'Aún no hay ninguna copia',

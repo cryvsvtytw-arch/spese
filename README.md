@@ -8,6 +8,8 @@ A small personal expense tracker for the phone, in Italian, English and Spanish.
 
 - Records expenses and income with an amount, a category, a date and an optional note.
 - Shows each month's balance, spending by category, and how spending compares with the month before.
+- Charts income and expenses over the last 6 or 12 months, with the average left over and the running total.
+- Moves between sections with a sideways swipe or the bottom bar.
 - Repeats monthly items such as rent or salary automatically.
 - Handles shared expenses: enter the full amount, mark it "Shared", and only your half counts.
 - Gives each category a coloured icon you can change. You can also edit categories and set an optional monthly limit for each expense category.

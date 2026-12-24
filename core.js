@@ -182,11 +182,38 @@ export function summary(state, month, date) {
   const previous = upTo(inMonth(addMonths(month, -1)).filter((e) => e.type === 'out'));
   const comparison = previous.length ? { diff: sum(upTo(out)) - sum(previous), untilDay } : null;
 
-  const byCategory = state.categories
-    .map((cat) => ({ cat, cents: sum(out.filter((e) => e.cat === cat.id)) }))
-    .filter((row) => row.cents > 0)
-    .sort((a, b) => b.cents - a.cents);
-  return { entries, income, spent, balance: income - spent, comparison, byCategory };
+  return { entries, income, spent, balance: income - spent, comparison, byCategory: byCategory(state, out) };
+}
+
+const byCategory = (state, out) => state.categories
+  .map((cat) => ({ cat, cents: sum(out.filter((e) => e.cat === cat.id)) }))
+  .filter((row) => row.cents > 0)
+  .sort((a, b) => b.cents - a.cents);
+
+/** Gli ultimi `count` mesi fino a quello di `date`. `average` è il saldo medio dei soli mesi completi, null se non ce ne sono. */
+export function trend(state, count, date) {
+  const current = monthOf(date);
+  const first = addMonths(current, 1 - count);
+  const entries = state.entries.filter((e) => monthOf(e.date) >= first && monthOf(e.date) <= current);
+  const start = state.entries.reduce((min, e) => (e.date < min ? e.date : min), date).slice(0, 7);
+  let saved = 0;
+  const months = Array.from({ length: count }, (_, i) => {
+    const month = addMonths(first, i);
+    const list = entries.filter((e) => monthOf(e.date) === month);
+    const income = sum(list.filter((e) => e.type === 'in'));
+    const spent = sum(list.filter((e) => e.type === 'out'));
+    saved += income - spent;
+    return { month, income, spent, balance: income - spent, saved };
+  }).filter((m) => m.month >= start);
+  const full = months.filter((m) => m.month < current);
+  const average = full.length ? Math.round(full.reduce((t, m) => t + m.balance, 0) / full.length) : null;
+  return { months, average, byCategory: byCategory(state, entries.filter((e) => e.type === 'out')) };
+}
+
+/** Il primo valore "tondo" (1, 2 o 5 per una potenza di dieci) da usare come passo per arrivare a `max` in al più quattro tacche. */
+export function axisStep(max) {
+  const power = 10 ** Math.floor(Math.log10(max / 4));
+  return [1, 2, 5, 10].find((n) => n * power * 4 >= max) * power;
 }
 
 // --- Backup ed esportazione -------------------------------------------------

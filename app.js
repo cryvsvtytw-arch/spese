@@ -11,6 +11,8 @@ let state = null; // null: i dati salvati non sono leggibili
 let view = 'add';
 let day = core.today();
 let month = core.monthOf(day);
+let period = 6;
+let picked = null; // mese scelto nel grafico; null: quello in corso
 let form = blankForm();
 
 // --- Strumenti ---------------------------------------------------------------
@@ -29,6 +31,8 @@ function h(tag, props = {}, ...children) {
 
 const button = (cls, text, onclick, props) => h('button', { type: 'button', class: cls, onclick, ...props }, ...[text].flat());
 const money = (cents) => h('span', { class: 'num' }, core.formatCents(cents));
+/** La cifra in evidenza di un riquadro, più piccola se è lunga. */
+const headline = (id, cents) => h('strong', { class: core.formatCents(cents).length > 11 ? 'num long' : 'num', id }, core.formatCents(cents));
 const signed = (e) => h('span', { class: e.type === 'in' ? 'num income' : 'num' }, (e.type === 'in' ? '+' : '') + core.formatCents(e.cents));
 const sharedText = (e) => e.total && tr.sharedTotal(core.formatCents(e.total));
 const catOf = (id) => state.categories.find((c) => c.id === id);
@@ -89,8 +93,11 @@ function load() {
 }
 
 function show(next) {
+  // Le sezioni stanno in fila come nella barra: si entra dal lato da cui si arriva.
+  const order = [...tabs.children].map((b) => b.dataset.view);
+  const step = order.indexOf(next) - order.indexOf(view);
   view = next;
-  render('rise');
+  render(step > 0 ? 'forward' : step < 0 ? 'back' : 'rise');
   window.scrollTo(0, 0);
   main.querySelector('h1').focus();
 }
@@ -251,7 +258,7 @@ function viewMonth() {
       button('', icon('chevron-right'), go(1), { 'aria-label': tr.nextMonth, 'data-go': 1 })),
     h('section', { class: 'hero' },
       coin(),
-      h('p', {}, h('span', {}, tr.balance), h('strong', { class: core.formatCents(balance).length > 11 ? 'num long' : 'num', id: 'balance' }, core.formatCents(balance))),
+      h('p', {}, h('span', {}, tr.balance), headline('balance', balance)),
       income > 0 && h('div', { class: 'used' }, used, h('p', {}, tr.usedIncome(Math.round((spent / income) * 100)))),
       h('dl', {},
         h('div', {}, icon('arrow-down-left'), h('dt', {}, tr.totalIn), h('dd', { id: 'income' }, money(income))),
@@ -260,6 +267,77 @@ function viewMonth() {
     byCategory.length > 0 && [h('h2', {}, tr.byCategory), h('ul', { class: 'bars card' }, byCategory.map((r) => categoryBar(r, spent, byCategory[0].cents)))],
     h('h2', {}, tr.entries),
     entries.length ? list : h('p', { class: 'muted' }, tr.noEntries),
+  ].flat();
+}
+
+// --- Andamento ---------------------------------------------------------------
+
+/** Con dodici mesi c'è spazio solo per l'iniziale. */
+const shortMonth = (m) => toDate(`${m}-01`).toLocaleDateString(tr.locale, { month: period > 6 ? 'narrow' : 'short' }).replace('.', '');
+const axisEuros = (cents) => new Intl.NumberFormat(tr.locale, { useGrouping: 'always', notation: Math.abs(cents) < 1e8 ? 'standard' : 'compact' }).format(cents / 100);
+
+/** Righe e cifre di riferimento, da `min` a `max`. */
+function axis(min, max, step) {
+  const lines = [];
+  for (let v = min; v <= max; v += step) {
+    const line = h('span', { class: v === 0 ? 'zero' : '' }, axisEuros(v));
+    line.style.bottom = `${((v - min) / (max - min)) * 100}%`;
+    lines.push(line);
+  }
+  return h('div', { class: 'axis', 'aria-hidden': 'true' }, lines);
+}
+
+function inOutChart(months, selected) {
+  const top = Math.max(...months.flatMap((m) => [m.income, m.spent]), 100);
+  const step = core.axisStep(top);
+  const max = Math.ceil(top / step) * step;
+  const column = (cls, cents) => { const i = h('i', { class: cls }); i.style.height = `${(cents / max) * 100}%`; return i; };
+  return h('div', { class: 'chart' }, axis(0, max, step), h('div', { class: 'columns' }, months.map((m) => h('button', {
+    type: 'button', 'data-month': m.month, 'aria-pressed': String(m.month === selected),
+    'aria-label': `${monthName(m.month)}: ${tr.totalIn} ${core.formatCents(m.income)}, ${tr.totalOut} ${core.formatCents(m.spent)}`,
+    onclick: () => { picked = m.month; render(); main.querySelector(`[data-month="${m.month}"]`).focus(); },
+  }, h('span', {}, column('in', m.income), column('out', m.spent)), h('small', {}, shortMonth(m.month))))));
+}
+
+function savedChart(months) {
+  const values = months.map((m) => m.saved);
+  const step = core.axisStep(Math.max(Math.max(...values, 0) - Math.min(...values, 0), 100));
+  const min = Math.floor(Math.min(...values, 0) / step) * step;
+  const max = Math.max(Math.ceil(Math.max(...values, 0) / step) * step, min + step);
+  const x = (i) => ((i + 0.5) / months.length) * 100;
+  const y = (v) => 100 - ((v - min) / (max - min)) * 100;
+  const line = values.map((v, i) => `${x(i)},${y(v)}`).join(' ');
+  const plot = svg(`<polygon points="${x(0)},${y(0)} ${line} ${x(values.length - 1)},${y(0)}"/><polyline points="${line}"/>`);
+  plot.setAttribute('viewBox', '0 0 100 100');
+  plot.setAttribute('preserveAspectRatio', 'none');
+  const dot = h('b');
+  dot.style.left = `${x(values.length - 1)}%`;
+  dot.style.top = `${y(values.at(-1))}%`;
+  return h('div', { class: 'chart saved', 'aria-hidden': 'true' }, axis(min, max, step),
+    h('div', { class: 'line-plot' }, plot, dot), h('div', { class: 'months' }, months.map((m) => h('small', {}, shortMonth(m.month)))));
+}
+
+function viewOverview() {
+  const title = h('h1', { tabindex: -1 }, tr.overview);
+  if (!state.entries.length) return [title, h('p', { class: 'muted empty' }, tr.noTrend)];
+  const { months, average, byCategory } = core.trend(state, period, core.today());
+  const m = months.find((x) => x.month === picked) ?? months.at(-1);
+  const setPeriod = (e) => { period = Number(e.target.value); render(); main.querySelector('[name=period]:checked').focus(); };
+  const figure = (cls, label, cents) => h('div', {}, h('dt', { class: cls }, label), h('dd', {}, money(cents)));
+  const spent = byCategory.reduce((t, r) => t + r.cents, 0);
+  return [
+    title,
+    h('fieldset', { class: 'type period', 'aria-label': tr.period }, [6, 12].map((n) => choice('period', n, tr.lastMonths(n), period === n, setPeriod))),
+    h('section', { class: 'hero' }, coin(), average === null ? h('p', {}, h('span', {}, tr.noAverage))
+      : h('p', {}, h('span', {}, average < 0 ? tr.averageShort : tr.averageLeft), headline('average', Math.abs(average)), h('span', {}, tr.averageNote))),
+    h('h2', {}, tr.inOut),
+    h('section', { class: 'card', id: 'in-out' },
+      h('p', { class: 'picked' }, h('b', {}, monthName(m.month)), button('', [tr.openMonth, icon('chevron-right')], () => { month = m.month; show('month'); })),
+      h('dl', { class: 'figures' }, figure('in', tr.totalIn, m.income), figure('out', tr.totalOut, m.spent), figure('', tr.monthBalance, m.balance)),
+      inOutChart(months, m.month)),
+    months.length > 1 && [h('h2', {}, tr.savedTitle), h('section', { class: 'card', id: 'saved' },
+      h('strong', { class: 'num' }, core.formatCents(months.at(-1).saved)), h('p', { class: 'muted' }, tr.savedSince(monthName(months[0].month))), savedChart(months))],
+    byCategory.length > 0 && [h('h2', {}, tr.whereTitle), h('ul', { class: 'bars card' }, byCategory.map((r) => categoryBar({ ...r, cat: { ...r.cat, limit: null } }, spent, byCategory[0].cents)))],
   ].flat();
 }
 
@@ -433,9 +511,38 @@ function render(enter = '') {
   const due = form.mode === 'new' && core.backupDue(state, core.today()) && h('div', { class: 'notice' },
     h('p', {}, state.lastBackup ? tr.dueLast(longDate(state.lastBackup)) : tr.dueNever),
     button('', tr.backupNow, backup));
-  const content = { add: viewAdd, month: viewMonth, settings: viewSettings }[view]();
+  const content = { add: viewAdd, month: viewMonth, overview: viewOverview, settings: viewSettings }[view]();
   main.replaceChildren(...[due, ...content].flat().filter(Boolean));
   if (enter && view === 'month') countUp(main.querySelector('#balance'), core.summary(state, month, day).balance);
+}
+
+/** Scorrere col dito di lato passa alla sezione accanto. Lo scorrimento verticale resta al browser (touch-action in style.css). */
+function swipe() {
+  let from = null;
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  const reset = () => { from = null; main.style.translate = ''; };
+  main.addEventListener('pointerdown', (e) => {
+    reset();
+    // Durante una modifica cambiare sezione butterebbe via le correzioni; con due dita si ingrandisce.
+    if (e.isPrimary && e.pointerType === 'touch' && form.mode === 'new' && state) from = { x: e.clientX, y: e.clientY };
+  });
+  main.addEventListener('pointermove', (e) => {
+    if (!from || still.matches) return;
+    const dx = e.clientX - from.x;
+    if (Math.abs(dx) > 12) main.style.translate = `${dx * 0.35}px`;
+  });
+  main.addEventListener('pointercancel', reset);
+  main.addEventListener('pointerup', (e) => {
+    if (!from) return;
+    const dx = e.clientX - from.x;
+    const sideways = Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(e.clientY - from.y);
+    reset();
+    const now = [...tabs.children].find((b) => b.dataset.view === view);
+    const next = sideways && (dx < 0 ? now.nextElementSibling : now.previousElementSibling);
+    if (!next) return;
+    document.activeElement.blur(); // salva il campo che si stava scrivendo nelle impostazioni
+    show(next.dataset.view);
+  });
 }
 
 function start() {
@@ -450,6 +557,7 @@ function start() {
   load();
   render();
 
+  swipe();
   tabs.addEventListener('click', (e) => {
     const next = e.target.closest('button')?.dataset.view;
     if (!next) return;

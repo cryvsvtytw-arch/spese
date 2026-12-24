@@ -1,5 +1,5 @@
 // VERSION dipende dal contenuto dei file: se non è aggiornata, il test fallisce e indica il valore giusto.
-const VERSION = '1d34cb02294a';
+const VERSION = '039a53eb451a';
 const FILES = ['./', 'style.css', 'app.js', 'core.js', 'i18n.js', 'icons.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 const CACHE = `spese-${VERSION}`;
 

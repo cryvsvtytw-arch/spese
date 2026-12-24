@@ -51,6 +51,17 @@ async function add(amount, cat, { type = 'Spesa', date, note, repeat } = {}, p =
   if (repeat) await p.getByLabel('Ripeti ogni mese').check();
   await p.getByRole('button', { name: 'Salva' }).tap();
 }
+/** Trascina un dito vero, un evento alla volta. */
+async function drag(dx, dy = 0, p = page) {
+  const cdp = await p.context().newCDPSession(p);
+  const touch = (type, touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+  await touch('touchStart', [{ x: 196, y: 400 }]);
+  for (let i = 1; i <= 8; i++) await touch('touchMove', [{ x: 196 + (dx * i) / 8, y: 400 + (dy * i) / 8 }]);
+  // Alzando il dito in corsa, Chromium scarta il tocco successivo (anche su una pagina vuota).
+  await p.waitForTimeout(150);
+  await touch('touchEnd', []);
+}
+const section = (p = page) => p.locator('#tabs [aria-current]').getAttribute('data-view');
 const saved = (p = page) => p.evaluate(() => JSON.parse(localStorage.getItem('spese')));
 const file = (name, content) => ({ name, mimeType: 'application/json', buffer: Buffer.from(content) });
 
@@ -324,8 +335,60 @@ test('schermo stretto: importi e nomi lunghi non allargano la pagina', async () 
   await fits();
   await tab('Mese');
   await fits();
+  await tab('Andamento');
+  await fits();
   await tab('Impostazioni');
   await fits();
+});
+
+test('andamento: media, colonne per mese, periodo e apertura del mese', async () => {
+  await tab('Andamento');
+  assert.match(await text('main'), /Aggiungi la prima voce/);
+  await add('1000', 'Stipendio', { type: 'Entrata', date: '2026-10-01' });
+  await add('400', 'Casa', { date: '2026-10-02' });
+  await add('700', 'Svago', { date: '2026-11-02' });
+  await add('50', 'Spesa');
+  await tab('Andamento');
+  assert.match(await text('.hero'), /In media ti mancano al mese\s+50,00 €/);
+  assert.equal(await page.locator('.columns button').count(), 3);
+  await page.getByRole('button', { name: 'ottobre 2026: Entrate 1.000,00 €, Uscite 400,00 €' }).tap();
+  assert.match(await text('#in-out'), /ottobre 2026[\s\S]*1.000,00 €[\s\S]*400,00 €[\s\S]*600,00 €/);
+  assert.match(await text('#saved'), /-150,00 €\s+Somma dei saldi da ottobre 2026/);
+  assert.match(await text('.bars'), /Svago\s+700,00 €\s*61%/);
+  await page.locator('[name=period][value="12"]').check({ force: true });
+  assert.equal(await page.locator('.columns [aria-pressed=true]').getAttribute('data-month'), '2026-10');
+  await page.getByRole('button', { name: 'Apri il mese' }).tap();
+  assert.equal(await page.locator('h1').innerText(), 'ottobre 2026');
+  assert.deepEqual(errors, []);
+});
+
+test('scorrere di lato cambia sezione, in verticale no, durante una modifica nemmeno', async () => {
+  const seen = [];
+  for (const dx of [150, -150, -150, -150, -150, 150]) { await drag(dx); seen.push(await section()); }
+  assert.deepEqual(seen, ['add', 'month', 'overview', 'settings', 'settings', 'overview']);
+  await drag(-30);
+  await drag(-70, -200);
+  assert.equal(await section(), 'overview');
+  assert.equal(await page.locator('main').evaluate((m) => m.style.translate), '');
+
+  // Una spesa iniziata resta com'era; un nome scritto nelle impostazioni viene salvato.
+  await tab('Aggiungi');
+  await page.getByLabel('Importo').fill('12');
+  await drag(-150);
+  await drag(150);
+  assert.equal(await page.getByLabel('Importo').inputValue(), '12');
+  await tab('Impostazioni');
+  await page.getByLabel('Nome della categoria Casa').fill('Affitto');
+  await drag(150);
+  assert.equal(await section(), 'overview');
+  assert.ok((await saved()).categories.some((x) => x.name === 'Affitto'));
+
+  await add('3', 'Svago');
+  await tab('Mese');
+  await page.locator('.list .row').tap();
+  await drag(-150);
+  assert.equal(await page.locator('h1').innerText(), 'Modifica voce');
+  assert.deepEqual(errors, []);
 });
 
 test('esportazione per Excel', async () => {
