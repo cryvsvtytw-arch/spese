@@ -27,11 +27,15 @@
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 ::placeholder { color: var(--muted); opacity: 1; }
 [hidden] { display: none !important; }
+/* Su html il taglio passa alla finestra; serve anche qui perché body tagli davvero ciò che sporge mentre si scorre. */
+html { overflow-x: clip; }
 body { margin: 0; background: var(--bg); color: var(--ink); -webkit-text-size-adjust: 100%; overflow-x: clip; }
-main {
+main, .side > div {
   max-width: 34rem; min-height: 100vh; margin: 0 auto; touch-action: pan-y pinch-zoom;
   padding: calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 104px);
 }
+/* La sezione accanto, durante lo scorrimento: ferma sullo schermo come apparirà appena aperta. */
+.side { position: fixed; inset: 0; overflow: hidden; } /* il margine sta nel div interno, altrimenti sposta Salva */
 h1, h2, h3, p, ul, fieldset, dl, dt, dd { margin: 0; padding: 0; border: 0; }
 ul { list-style: none; }
 h1, h2 { font-family: var(--round); font-weight: 700; }

@@ -92,12 +92,12 @@ function load() {
   if (next !== state) commit(next);
 }
 
-function show(next) {
+function show(next, enter) {
   // Le sezioni stanno in fila come nella barra: si entra dal lato da cui si arriva.
   const order = [...tabs.children].map((b) => b.dataset.view);
   const step = order.indexOf(next) - order.indexOf(view);
   view = next;
-  render(step > 0 ? 'forward' : step < 0 ? 'back' : 'rise');
+  render(enter ?? (step > 0 ? 'forward' : step < 0 ? 'back' : 'rise'));
   window.scrollTo(0, 0);
   main.querySelector('h1').focus();
 }
@@ -498,50 +498,99 @@ function viewBroken() {
       restoreButton())];
 }
 
+function markTab(name) {
+  for (const b of tabs.children) b.dataset.view === name ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
+}
+
+function content(name) {
+  const due = form.mode === 'new' && core.backupDue(state, core.today()) && h('div', { class: 'notice' },
+    h('p', {}, state.lastBackup ? tr.dueLast(longDate(state.lastBackup)) : tr.dueNever),
+    button('', tr.backupNow, backup));
+  return [due, ...{ add: viewAdd, month: viewMonth, overview: viewOverview, settings: viewSettings }[name]()].flat().filter(Boolean);
+}
+
 /** `enter` dice come entra la schermata; senza, si ridisegna da ferma. */
 function render(enter = '') {
   main.dataset.enter = enter;
   tabs.hidden = !state;
   tabs.setAttribute('aria-label', tr.sections);
-  for (const b of tabs.children) {
-    b.querySelector('span').textContent = tr[b.dataset.view];
-    b.dataset.view === view ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
-  }
+  for (const b of tabs.children) b.querySelector('span').textContent = tr[b.dataset.view];
+  markTab(view);
   if (!state) return main.replaceChildren(...viewBroken());
-  const due = form.mode === 'new' && core.backupDue(state, core.today()) && h('div', { class: 'notice' },
-    h('p', {}, state.lastBackup ? tr.dueLast(longDate(state.lastBackup)) : tr.dueNever),
-    button('', tr.backupNow, backup));
-  const content = { add: viewAdd, month: viewMonth, overview: viewOverview, settings: viewSettings }[view]();
-  main.replaceChildren(...[due, ...content].flat().filter(Boolean));
+  main.replaceChildren(...content(view));
   if (enter && view === 'month') countUp(main.querySelector('#balance'), core.summary(state, month, day).balance);
 }
 
-/** Scorrere col dito di lato passa alla sezione accanto. Lo scorrimento verticale resta al browser (touch-action in style.css). */
+/** Porta subito a destinazione uno scorrimento ancora in corso. */
+let land = null;
+
+/** Le sezioni scorrono affiancate sotto il dito. Lo scorrimento verticale resta al browser (touch-action in style.css). */
 function swipe() {
-  let from = null;
   const still = matchMedia('(prefers-reduced-motion: reduce)');
-  const reset = () => { from = null; main.style.translate = ''; };
+  let from = null;
+  let side = null; // la sezione accanto, già disegnata: { name, dir, el }
+  const at = (x) => `translate3d(${x}px, 0, 0)`;
+  const nextTo = (dir) => tabs.children[[...tabs.children].findIndex((b) => b.dataset.view === view) + dir]?.dataset.view;
+  const setSide = (dir) => {
+    side?.el.remove();
+    const name = nextTo(dir);
+    side = { name, dir, el: h('div', { class: 'side', inert: true }, h('div', {}, name && content(name))) };
+    main.after(side.el);
+  };
+  const settle = (x, then) => {
+    from = null;
+    if (!side) return;
+    const moves = [[main, x], [side.el, x + side.dir * innerWidth]]
+      .map(([el, to]) => el.animate({ transform: at(to) }, { duration: 300, easing: 'cubic-bezier(.2, .7, .3, 1)', fill: 'forwards' }));
+    land = () => {
+      land = null;
+      then?.();
+      side.el.remove();
+      side = null;
+      moves.forEach((m) => m.cancel());
+      main.style.transform = main.style.willChange = '';
+    };
+    moves[0].onfinish = () => land?.();
+  };
+
   main.addEventListener('pointerdown', (e) => {
-    reset();
+    if (!e.isPrimary) return;
+    land?.();
     // Durante una modifica cambiare sezione butterebbe via le correzioni; con due dita si ingrandisce.
-    if (e.isPrimary && e.pointerType === 'touch' && form.mode === 'new' && state) from = { x: e.clientX, y: e.clientY };
+    if (e.pointerType === 'touch' && form.mode === 'new' && state) from = { x: e.clientX, y: e.clientY };
   });
   main.addEventListener('pointermove', (e) => {
-    if (!from || still.matches) return;
-    const dx = e.clientX - from.x;
-    if (Math.abs(dx) > 12) main.style.translate = `${dx * 0.35}px`;
+    if (!from || !e.isPrimary || still.matches) return;
+    if (from.start === undefined) {
+      const dx = Math.abs(e.clientX - from.x);
+      if (dx < 10 || dx < Math.abs(e.clientY - from.y)) return;
+      from.start = e.clientX;
+      main.setPointerCapture(e.pointerId);
+      document.activeElement.blur(); // salva il campo che si stava scrivendo nelle impostazioni
+      main.style.willChange = 'transform';
+    }
+    let x = e.clientX - from.start;
+    const dir = x > 0 ? -1 : 1;
+    if (side?.dir !== dir) setSide(dir);
+    if (!side.name) x *= 0.25; // oltre l'ultima sezione la pagina oppone resistenza
+    main.style.transform = at(x);
+    side.el.style.transform = at(x + dir * innerWidth);
   });
-  main.addEventListener('pointercancel', reset);
+  main.addEventListener('pointercancel', (e) => e.isPrimary && settle(0));
   main.addEventListener('pointerup', (e) => {
-    if (!from) return;
+    if (!from || !e.isPrimary) return;
     const dx = e.clientX - from.x;
-    const sideways = Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(e.clientY - from.y);
-    reset();
-    const now = [...tabs.children].find((b) => b.dataset.view === view);
-    const next = sideways && (dx < 0 ? now.nextElementSibling : now.previousElementSibling);
-    if (!next) return;
-    document.activeElement.blur(); // salva il campo che si stava scrivendo nelle impostazioni
-    show(next.dataset.view);
+    const dir = dx > 0 ? -1 : 1;
+    const name = Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(e.clientY - from.y) && nextTo(dir);
+    if (!name) return settle(0);
+    if (side?.dir !== dir) { // movimento ridotto: si cambia senza scorrere
+      document.activeElement.blur();
+      settle(0);
+      land?.();
+      return show(name);
+    }
+    markTab(name);
+    settle(-dir * innerWidth, () => show(name, ''));
   });
 }
 
@@ -561,6 +610,7 @@ function start() {
   tabs.addEventListener('click', (e) => {
     const next = e.target.closest('button')?.dataset.view;
     if (!next) return;
+    land?.();
     if (form.mode !== 'new') form = blankForm();
     show(next);
     // Dentro il tocco, così iPhone apre subito la tastiera numerica.

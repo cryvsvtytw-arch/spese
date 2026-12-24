@@ -52,11 +52,12 @@ async function add(amount, cat, { type = 'Spesa', date, note, repeat } = {}, p =
   await p.getByRole('button', { name: 'Salva' }).tap();
 }
 /** Trascina un dito vero, un evento alla volta. */
-async function drag(dx, dy = 0, p = page) {
+async function drag(dx, dy = 0, p = page, halfway) {
   const cdp = await p.context().newCDPSession(p);
   const touch = (type, touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
   await touch('touchStart', [{ x: 196, y: 400 }]);
   for (let i = 1; i <= 8; i++) await touch('touchMove', [{ x: 196 + (dx * i) / 8, y: 400 + (dy * i) / 8 }]);
+  await halfway?.();
   // Alzando il dito in corsa, Chromium scarta il tocco successivo (anche su una pagina vuota).
   await p.waitForTimeout(150);
   await touch('touchEnd', []);
@@ -317,6 +318,36 @@ test('animazioni attive: il saldo arriva alla cifra esatta e Salva torna pronto'
   await p.waitForFunction(() => document.getElementById('balance').textContent.replace(/\s/g, ' ') === '-1.234,56 €');
   await p.waitForTimeout(100);
   assert.equal(await text('#balance', p), '-1.234,56 €');
+  assert.deepEqual(errors, []);
+  await moving.close();
+});
+
+test('scorrimento animato: le due sezioni si muovono affiancate e all\'arrivo nulla salta', async () => {
+  const moving = await phone({ reducedMotion: 'no-preference' });
+  const p = await open(moving);
+  const place = (selector) => p.locator(selector).evaluate((el) => { const r = el.getBoundingClientRect(); return [r.left, r.top]; });
+  const settled = () => p.waitForFunction(() => !document.querySelector('.side') && !document.querySelector('main').style.transform);
+  await tab('Mese', p);
+  let save;
+  await drag(150, 0, p, async () => {
+    const [[main], [side]] = [await place('main'), await place('.side')];
+    assert.ok(main > 100 && Math.round(main - side) === 393, `${main} ${side}`);
+    assert.equal(await p.evaluate(() => innerWidth), 393);
+    save = await place('.side .save');
+    save[0] -= side;
+  });
+  await settled();
+  assert.equal(await section(p), 'add');
+  assert.deepEqual(await place('.save'), save);
+  // Oltre la prima sezione e con un gesto troppo corto si torna al posto di prima.
+  for (const dx of [150, -40]) { await drag(dx, 0, p); await settled(); assert.equal(await section(p), 'add'); }
+  // Un secondo gesto, o un tocco sulla barra, non aspetta la fine del primo.
+  await drag(-150, 0, p);
+  await drag(-150, 0, p);
+  await p.locator('#tabs button').last().evaluate((b) => b.click());
+  await settled();
+  assert.equal(await section(p), 'settings');
+  assert.equal(await p.locator('h1').innerText(), 'Impostazioni');
   assert.deepEqual(errors, []);
   await moving.close();
 });
